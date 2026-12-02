@@ -11,3 +11,5 @@ workspaces.json
 assets-fallback.json
 *.log
 output/
+
+_cli-auto-setup.json

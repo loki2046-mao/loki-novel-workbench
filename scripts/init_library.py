@@ -157,6 +157,7 @@ def install_app(target_dir: Path, update_app: bool = False) -> None:
     sources = [(HTML_SRC, "小说台.html"),
                (SKILL_ROOT / "assets/server.py", "server.py"),
                (SKILL_ROOT / "assets/library.py", "library.py"),
+               (SKILL_ROOT / "assets/cli_setup.py", "cli_setup.py"),
                (SKILL_ROOT / "assets/loki-themes.js", "loki-themes.js"),
                (SKILL_ROOT / "assets/启动写作台.command", "启动写作台.command"),
                (SKILL_ROOT / "VERSION", "VERSION")]  # Mark complete only after app copies succeed.

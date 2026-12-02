@@ -32,9 +32,11 @@ class InstallTests(unittest.TestCase):
             scaffold.init_library(root)
             version = (ROOT / 'VERSION').read_text()
             self.assertEqual((root / 'VERSION').read_text(), version)
+            self.assertTrue((root / 'cli_setup.py').is_file())
             (root / 'VERSION').write_text('0.0.1\n')
             scaffold.init_library(root, update_app=True)
             self.assertEqual((root / 'VERSION').read_text(), version)
+            self.assertTrue((root / 'cli_setup.py').is_file())
             self.assertEqual(next((root / '_workbench-backups').glob('*/VERSION')).read_text(), '0.0.1\n')
             self.assertIn(f'content="{version.strip()}"', (root / '小说台.html').read_text())
 
@@ -249,6 +251,21 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(self.request(path)[0], 404)
         self.assertEqual(self.request("/", headers={"Origin": "http://evil.example"})[0], 403)
         self.assertEqual(self.request("/", headers={"Origin": "null"})[0], 403)
+
+    def test_auto_setup_requires_explicit_local_opt_in(self):
+        job = bridge.cli_setup.AutoSetup(Path(self.work.name), lambda *a, **k: None, lambda: {}, lambda: {})
+        with patch.object(bridge, "AUTO_SETUP", job), patch.object(job, "start", return_value=False):
+            status, body = self.request("/api/clients/setup")
+            self.assertEqual(status, 200)
+            self.assertFalse(json.loads(body)["enabled"])
+            self.assertFalse(job.file.exists())
+            self.assertEqual(self.request("/api/clients/setup", {"enabled": True}, {"Origin": "http://evil.example"})[0], 403)
+            self.assertFalse(job.file.exists())
+            self.assertEqual(self.request("/api/clients/setup", {"enabled": True})[0], 200)
+            self.assertTrue(job.settings()["enabled"])
+            self.assertEqual(self.request("/api/clients/setup", {"enabled": "yes"})[0], 400)
+            self.assertEqual(self.request("/api/clients/setup", {"enabled": False})[0], 200)
+            self.assertFalse(job.settings()["enabled"])
 
     def test_generation_passes_model_and_returns_diagnostic(self):
         payload = dict(engine="codex", model="selected", prompt="只回复 OK")

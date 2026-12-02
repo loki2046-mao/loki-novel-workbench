@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>小说工作台（49 套主题合集）</title>
-  <meta name="workbench-version" content="1.1.0">
+  <meta name="workbench-version" content="1.2.0">
   <!-- 加载 loki-theme-kit 全部 35 套成套外观主题与结构件规则（关闭独立悬浮球，由本页统一 49 套皮肤面板接管） -->
   <script src="./loki-themes.js" data-theme="loki-ease" data-switcher="off"></script>
   <style>
@@ -697,6 +697,9 @@
             <div style="display:flex;align-items:center;gap:5px;"><span id="cliStatus" class="bridge-badge">检测中</span><button class="btn" id="cliConfigBtn" style="padding:2px 7px;font-size:11px;" title="配置本机 Agent 订阅额度与 API">⚙️ 配置</button><button class="btn" id="cliCheck" style="padding:2px 7px;font-size:11px;">检测</button></div>
           </div>
           <small id="cliHint"></small>
+          <small id="cliAutoStatus" role="status"></small>
+          <button type="button" class="btn" id="cliAutoRetry">开启自动接入</button>
+          <button type="button" class="btn hidden" id="cliAutoDisable">关闭自动接入</button>
           <div id="cliEmptyGuide" class="cli-empty-guide hidden">
             <div>尚未检测到已启用的写作引擎。你可以勾选本机已订阅的 Agent（如 WorkBuddy、Claude、Gemini、豆包工作），或接入任意 OpenAI 兼容 API。</div>
             <div class="cli-empty-guide-actions">
@@ -1069,6 +1072,23 @@
     ];
     const CHAPTER_DIRS = new Set(["04-正文", "正文", "番外"]);
     const MODE_NAMES = { studio: "工作台", split: "双栏对照", zen: "禅意专注", typewriter: "打字机", reader: "沉浸阅读" };
+
+    // Preserve preferences from the installed pre-1.1 desktop workbench.
+    function migrateLegacyDesktopPrefs(storage) {
+      for (const suffix of ["prefs49", "cliModels", "bookBindings"]) {
+        try {
+          if (storage.getItem("writer:" + suffix) !== null) continue;
+          const old = storage.getItem("moliu:" + suffix);
+          if (old === null) continue;
+          const value = JSON.parse(old);
+          if (suffix === "prefs49" && typeof value.themeId === "string") {
+            value.themeId = value.themeId.replace(/^moliu-/, "writer-");
+          }
+          storage.setItem("writer:" + suffix, JSON.stringify(value));
+        } catch (error) { console.warn("旧版设置迁移失败", suffix); }
+      }
+    }
+    migrateLegacyDesktopPrefs(localStorage);
 
     const prefs = JSON.parse(localStorage.getItem("writer:prefs49") || "{}");
     const state = {
@@ -2260,7 +2280,7 @@
         menu.add(opt);
       } else {
         for (const info of engineList) {
-          const suffix = info.available ? " · 就绪" : (info.enabled === false ? " · 已停用" : " · 未安装");
+          const suffix = info.enabled === false ? " · 已停用" : " · " + (info.statusLabel || (info.available ? "已接入" : "未安装"));
           const option = new Option((info.label || info.engine) + suffix, info.engine);
           option.disabled = !info.available;
           menu.add(option);
@@ -4028,7 +4048,7 @@
         titleSpan.textContent = info.label || info.engine;
         const badge = document.createElement("span");
         badge.className = "eng-badge " + (info.installed ? "ok" : "off");
-        badge.textContent = info.installed ? "已检测到" : "未安装";
+        badge.textContent = info.statusLabel || (info.installed ? "已安装" : "未安装");
         titleLabel.append(cb, titleSpan, badge);
         const testBtn = document.createElement("button");
         testBtn.type = "button";
@@ -4066,7 +4086,26 @@
             msg.textContent = err.message || "检测失败";
           }
         };
-        if (info.installHint) {
+        if (info.setup?.message) {
+          const setupNote = document.createElement("small");
+          setupNote.textContent = info.setup.message;
+          card.append(setupNote);
+        }
+        if (info.installed && info.loginCommand) {
+          const login = document.createElement("button");
+          login.type = "button"; login.className = "btn";
+          login.textContent = info.loginRequired ? "打开官方登录" : "登录 / 切换账号";
+          login.onclick = async () => {
+            try {
+              const response = await fetch(bridge + "/api/clients/login", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({engine:info.engine})});
+              const result = await response.json();
+              if (!response.ok || !result.ok) throw Error(result.error || "无法打开登录");
+              toast(result.message);
+            } catch (error) { toast(error.message); }
+          };
+          card.append(login);
+        }
+        if (info.installHint && !info.installed) {
           const hintRow = document.createElement("div");
           hintRow.className = "eng-install-row";
           const left = document.createElement("div");
@@ -4857,6 +4896,38 @@
         e.preventDefault(); applyWsMode(state.wsMode === "zen" ? "studio" : "zen");
       }
     });
+
+    let lastSetupRevision = -1, setupWasRunning = false;
+    async function pollAutoSetup() {
+      try {
+        const r = await fetch(bridge + "/api/clients/setup", { signal: AbortSignal.timeout(5000) });
+        const data = await r.json();
+        if (!r.ok || !data.ok) return;
+        const items = Object.entries(data.items || {});
+        const pending = items.filter(([,v]) => v.state === "installing");
+        const failed = items.filter(([,v]) => ["failed", "retry"].includes(v.state));
+        $("cliAutoStatus").textContent = !data.enabled ? "可开启自动接入：仅为检测到的桌面客户端安装官方 CLI（需要联网和磁盘空间）" : data.running ? (pending.length ? pending.map(([k,v]) => `${k}：${v.message}`).join("；") : "正在检测本机客户端…") : failed.length ? failed.map(([k,v]) => `${k}：${v.message}`).join("；") : "已自动检测并接入本机 CLI；账号登录由各官方客户端完成";
+        $("cliAutoRetry").disabled = data.running;
+        $("cliAutoRetry").textContent = data.enabled ? "重新检测并补齐 CLI" : "开启自动接入";
+        $("cliAutoDisable").classList.toggle("hidden", !data.enabled);
+        if (!data.running && (setupWasRunning || lastSetupRevision < 0)) await detectCLI(true);
+        setupWasRunning = data.running; lastSetupRevision = data.revision;
+      } catch {}
+      finally { setTimeout(pollAutoSetup, setupWasRunning ? 3000 : 15000); }
+    }
+    $("cliAutoRetry").onclick = async () => {
+      $("cliAutoRetry").disabled = true;
+      try { await fetch(bridge + "/api/clients/setup", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:true})}); setupWasRunning=true; }
+      catch { toast("自动检测未启动，请检查本机服务"); }
+    };
+    $("cliAutoDisable").onclick = async () => {
+      try {
+        const response = await fetch(bridge + "/api/clients/setup", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:false})});
+        if (!response.ok) throw Error();
+        toast("已关闭后续自动安装；正在安装的任务会完成，已有 CLI 保留");
+      } catch { toast("关闭失败，请稍后重试"); }
+    };
+    pollAutoSetup();
 
     /* Init */
     renderQuickSkins();

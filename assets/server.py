@@ -343,6 +343,9 @@ def save_engine_config(payload):
     return new_cfg
 
 
+import cli_setup
+
+
 def executable(engine, custom_path="", env=None):
     # Finder and terminal PATHs differ; prefer the same known client in both.
     search_path = (env or {}).get("PATH") if env else None
@@ -355,7 +358,8 @@ def executable(engine, custom_path="", env=None):
         hit = shutil.which(str(candidate))
         if hit:
             return hit
-    return shutil.which(engine, path=search_path)
+    managed = cli_setup.managed_binary(engine)
+    return shutil.which(str(managed), path=search_path) or shutil.which(engine, path=search_path)
 
 
 def child_environment():
@@ -662,6 +666,10 @@ def engine_catalog(force=False):
                     item.update(discover_models(name, path, env))
                 except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                     item["modelError"] = f"模型查询失败：{error}"
+            item["setup"] = AUTO_SETUP.snapshot()["items"].get(name, {})
+            item["loginRequired"] = bool(re.search(r"authentication required|unauthenticated|not logged|login required", item["modelError"], re.I))
+            item["loginCommand"] = cli_setup.login_command(name, path)
+            item["statusLabel"] = ("需要登录" if item["loginRequired"] else "已安装" if installed else "安装中" if item["setup"].get("state") == "installing" else "未安装")
             return item
 
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -860,7 +868,7 @@ def _build_generate_cmd(engine, binary, prompt, model, env, result_file, streami
         else:
             args = ["-C", str(result_file.parent), "-p", prompt]
         if model:
-            args += ["--model", model]
+            args = ["--model", model, *args]
         return args, ""
     if engine == "agy":
         prompt_bytes = len(prompt.encode("utf-8"))
@@ -1450,6 +1458,8 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.allowed():
             return
         url_path = urlsplit(self.path).path
+        if url_path == "/api/clients/setup":
+            return self.reply(200, {"ok": True, **AUTO_SETUP.snapshot()})
         if url_path == "/api/health":
             return self.reply(200, {"ok": True, "service": "loki-novel-workbench"})
         if self.library_api("GET"):
@@ -1513,6 +1523,27 @@ class Handler(SimpleHTTPRequestHandler):
         if self.library_api("POST"):
             return
         path = urlsplit(self.path).path
+        if path == "/api/clients/login":
+            try:
+                data = self._read_json_body(1024)
+                name = data.get("engine")
+                if name not in BUILTIN_ENGINES:
+                    raise ValueError("未知客户端")
+                cfg = load_engine_config()["builtin"].get(name, {})
+                if cfg.get("enabled") is False:
+                    raise ValueError("请先启用该客户端")
+                hit = executable(name, cfg.get("path", ""), env=child_environment())
+                return self.reply(200, cli_setup.open_login(name, hit))
+            except (ValueError, OSError, subprocess.SubprocessError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)})
+        if path == "/api/clients/setup":
+            try:
+                data = self._read_json_body(1024)
+                if "enabled" in data:
+                    AUTO_SETUP.set_enabled(data["enabled"])
+                return self.reply(200, {"ok": True, "started": AUTO_SETUP.start(force=True), **AUTO_SETUP.snapshot()})
+            except (ValueError, OSError, TypeError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)})
         if path == "/api/engine-config":
             try:
                 data = self._read_json_body(1024 * 1024)
@@ -1609,6 +1640,9 @@ class Handler(SimpleHTTPRequestHandler):
             SLOT.release()
 
 
+AUTO_SETUP = cli_setup.AutoSetup(ROOT, executable, child_environment, load_engine_config)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Loki 小说工作台本机 CLI 桥接")
     parser.add_argument("--port", type=int, default=8788)
@@ -1628,6 +1662,11 @@ if __name__ == "__main__":
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError as error:
         parser.exit(1, f"服务启动失败：{error}。可用 --port 指定其他端口。\n")
+    def auto_setup_loop():
+        while True:
+            AUTO_SETUP.start()
+            time.sleep(300)
+    threading.Thread(target=auto_setup_loop, daemon=True).start()
     url = f"http://127.0.0.1:{args.port}/"
     print("工作台：", url, flush=True)
     if args.open:

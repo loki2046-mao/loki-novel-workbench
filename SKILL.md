@@ -1,6 +1,6 @@
 ---
 name: loki-novel-workbench
-version: 1.1.0
+version: 1.2.0
 description: Build a pure-local, zero-API-key personal novel writing workbench (loki-novel-workbench) inside a user's local folder using bundled templates, an eye-care single-page HTML editor, an init script, and the user's existing AI subscription. Use when the user sends the repository URL, asks to update 小说工作台 / this Skill / an existing workbench, or asks to build a local novel workbench, set up an Obsidian-compatible fiction writing space, organize novel drafts with character sheets and outlines, or create a zero-API writing tool powered by their existing AI agent subscription.
 ---
 
@@ -78,3 +78,7 @@ This creates:
 不要让用户自己敲 `git pull` 或 `--update-app`，不要把 Watch 当作必做步骤。写作台「检查更新」仍是手动操作，默认不自动联网，仅读取 GitHub 公开版本信息，不发送用户数据或遥测。
 
 版本以根目录 `VERSION` 为唯一来源；维护者运行 `python3 scripts/sync_version.py` 同步本文件与 HTML。
+
+## v1.2.0 automatic CLI setup
+
+Ship `assets/cli_setup.py` with the runtime. macOS automatic provisioning is opt-in per installation via the UI, limited to recognized desktop clients and official CLI packages. Respect disabled engines; reuse existing executables; do not read/copy credentials. The local `_cli-auto-setup.json` must never be published or overwritten on upgrade. Distinguish installed, login required, and successful real generation. API configuration remains available. Release lookup remains manual; GitHub Release subscriptions are handled by GitHub notification preferences.

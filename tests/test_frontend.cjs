@@ -312,3 +312,20 @@ test('stable version comparison is numeric and never proposes a downgrade',async
   assert.throws(()=>run('isNewerRelease("v1.1.0-beta.1","1.0.0")'));
   await fields.click();assert.match(fields.updateStatus.textContent,/已是最新/);
 });
+
+test('legacy desktop settings migrate once without overwriting new preferences', () => {
+  const values = new Map([
+    ['moliu:prefs49',JSON.stringify({themeId:'moliu-sage',fontSize:18})],
+    ['moliu:bookBindings',JSON.stringify({fixture:{styleCard:'style.md',skills:['method.md']}})],
+    ['moliu:cliModels',JSON.stringify({agy:'fixture-model'})]
+  ]);
+  const localStorage={getItem:k=>values.has(k)?values.get(k):null,setItem:(k,v)=>values.set(k,v)};
+  const code=section('    function migrateLegacyDesktopPrefs(', '    const prefs =');
+  vm.runInNewContext(code,{localStorage,console});
+  assert.equal(JSON.parse(values.get('writer:prefs49')).themeId,'writer-sage');
+  assert.equal(values.get('writer:bookBindings'),values.get('moliu:bookBindings'));
+  assert.equal(values.get('writer:cliModels'),values.get('moliu:cliModels'));
+  values.set('writer:prefs49','{"themeId":"loki-ease"}');
+  vm.runInNewContext(code,{localStorage,console});
+  assert.equal(JSON.parse(values.get('writer:prefs49')).themeId,'loki-ease');
+});

@@ -165,3 +165,19 @@ MIT — 欢迎自由使用、二次改造，注明来源 [Loki](https://github.c
 提供七种内置 CLI 适配入口、OpenAI 兼容 API 和自定义命令模板。CLI 参数、登录状态与服务商兼容性取决于本机版本；本次完成离线协议与本地 HTTP 回归，不代表七个客户端或所有 API 服务商均完成真实付费请求验收。
 
 API 拒绝跨域及 HTTPS 降级重定向，防止凭据转发；稿件保存保留已有权限，新文件默认仅当前用户可读写。升级兼容 `--upgrade` / `--update-app`，拒绝覆盖软链接，修改过的应用文件先备份。运行实现位于 `assets/`，旧 `assets/cli/` 入口通过相对链接兼容。
+
+## v1.2.0：本机客户端自动接入
+
+macOS 用户在写作助手点击「开启自动接入」后，工作台检测已安装的受支持桌面客户端，为缺少 CLI 的客户端安装官方命令行工具，并自动加入引擎列表。已有 CLI 直接复用，已停用的引擎跳过；安装失败会提示，可点击重试。可随时关闭后续自动安装，正在安装的任务会完成，已有 CLI 保留。公开版默认关闭，不会仅因打开页面就下载软件。Node.js/npm 是部分 CLI 的前提；安装会使用网络和磁盘空间。
+
+支持的桌面识别范围为 WorkBuddy、Claude、Gemini、豆包工作、Codex、Antigravity、Cola；不是扫描电脑上的所有软件。无需手动填 CLI 路径。安装成功不代表已登录或模型请求已验收；需要登录时，在「⚙️ 配置」中点击官方登录入口，完成后重新检测。工作台不读取或复制账号凭据。API 接入（OpenAI 兼容）与自定义 CLI 标签保持可用。
+
+升级同时保留旧桌面版的 moliu:* 偏好，迁移到 writer:*，包括皮肤、模型选择和每本书的风格卡/Skill 绑定；已有新版偏好不覆盖。
+
+### 更新与通知
+
+- 工作台「关于与更新 → 检查更新」是手动检查，发现新版本后显示发布说明及升级指引；不自动弹通知、不自动升级。
+- GitHub 仓库右上角 Watch → Custom → Releases 可订阅新发布。通知通过订阅者自己的 GitHub 设置投递；仅 Star 仓库不等于订阅 Release，单纯推送代码或标签也不等于发布 Release。
+- 本版随初始化/升级一并安装 cli_setup.py；_cli-auto-setup.json 是本机设置，不随仓库分发，不覆盖已有配置。
+
+安装渠道：[CodeBuddy 官方文档](https://www.codebuddy.ai/docs/cli/installation)、[Gemini CLI 官方文档](https://geminicli.com/docs/get-started/)、[豆包官方 npm 包](https://www.npmjs.com/package/@bytedance/doubao-cli)、[Antigravity 官方文档](https://antigravity.google/docs/cli/tutorial/)。通知规则：[GitHub 官方说明](https://docs.github.com/en/subscriptions-and-notifications/get-started/configuring-notifications)。
