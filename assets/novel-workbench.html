@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>小说工作台（49 套主题合集）</title>
-  <meta name="workbench-version" content="1.2.2">
+  <meta name="workbench-version" content="1.2.3">
   <!-- 加载 loki-theme-kit 全部 35 套成套外观主题与结构件规则（关闭独立悬浮球，由本页统一 49 套皮肤面板接管） -->
   <script src="./loki-themes.js" data-theme="loki-ease" data-switcher="off"></script>
   <style>
@@ -2310,7 +2310,7 @@
         dialog.className = "loki-dialog engine-config-dialog";
         dialog.style.cssText = "padding:24px;max-height:85vh;overflow:auto;max-width:780px;width:85vw";
         dialog.innerHTML = `<button class="btn" id="setupClose" style="float:right">稍后准备 ×</button><h2>开始写作前，先准备好引擎</h2>
-          <p>① 安装 CLI → ② 官方登录 → ③ 验证连接。登录通过官方窗口完成，工作台不读取账号凭据。</p>
+          <p>WorkBuddy：在 App 登录并保持运行，工作台自动连接、发送一次 OK 验证。其他 CLI：安装 → 官方登录 → 验证连接。工作台不读取账号凭据。</p>
           <p>只需完成你要使用的引擎；其他引擎可以稍后处理。验证只发送一句 OK 测试，会使用少量额度，不发送小说。</p>
           <button class="btn" id="setupInstall">检测客户端并安装缺少的 CLI</button>
           <p id="setupProgress" role="status"></p><div id="setupEngines"></div>
@@ -2340,7 +2340,7 @@
             const status=document.createElement("p");status.textContent=info.message;
             card.append(title,status);
             if (info.installed && info.enabled) {
-              for (const [label,route] of [["① 打开官方登录","login"],[info.state==="ready"?"② 重新验证":"② 登录完成，验证连接","verify"]]) {
+              for (const [label,route] of [[info.engine==="workbuddy"?"打开 WorkBuddy App":"① 打开官方登录","login"],[info.state==="ready"?"② 重新验证":"② 登录完成，验证连接","verify"]]) {
                 const button=document.createElement("button");button.className="btn";button.textContent=label;
                 button.disabled=info.state==="verifying";
                 button.onclick=async()=>{
@@ -2390,6 +2390,12 @@
         setupShown=true; showEngineOnboarding();
       }
     }
+    let lastEngineFocusCheck = 0;
+    window.addEventListener("focus", () => {
+      if (Date.now() - lastEngineFocusCheck < 10000 || $("cliCheck").disabled) return;
+      lastEngineFocusCheck = Date.now();
+      detectCLI(true);
+    });
     const DEFAULT_ITERATION_SKILL = "_写作方法论/_写作偏好迭代记录.md";
     const INTENT_LABELS = {
       auto: "✨ 智能",
@@ -4104,7 +4110,7 @@
         pathInput.value = cfgEntry.path || "";
         pathInput.placeholder = info.path || `例如 /opt/homebrew/bin/${info.engine}`;
         pathInput.oninput = () => { draftEngineConfig.builtin[info.engine] = { enabled: cb.checked, path: pathInput.value.trim() }; };
-        card.append(makeEngField("可执行文件路径（可选，留空自动查找）", pathInput));
+        if (info.engine !== "workbuddy") card.append(makeEngField("可执行文件路径（可选，留空自动查找）", pathInput));
         const msg = document.createElement("div");
         msg.className = "eng-test-msg";
         if (info.path) msg.textContent = `当前路径：${info.path}`;
@@ -4136,7 +4142,7 @@
         if (info.installed && info.loginCommand) {
           const login = document.createElement("button");
           login.type = "button"; login.className = "btn";
-          login.textContent = info.loginRequired ? "打开官方登录" : "登录 / 切换账号";
+          login.textContent = info.engine === "workbuddy" ? "打开 WorkBuddy App" : info.loginRequired ? "打开官方登录" : "登录 / 切换账号";
           login.onclick = async () => {
             try {
               const response = await fetch(bridge + "/api/clients/login", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({engine:info.engine})});

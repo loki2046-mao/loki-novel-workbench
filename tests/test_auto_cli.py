@@ -10,12 +10,12 @@ class SetupTests(unittest.TestCase):
    self.assertFalse(job.start())
  def test_existing_disabled_missing_and_cooldown(self):
   with tempfile.TemporaryDirectory() as d:
-   job=cli_setup.AutoSetup(Path(d),lambda n,*a,**k:'/bin/true' if n=='codex' else None,lambda:{},lambda:{'builtin':{'claude':{'enabled':False}}})
+   job=cli_setup.AutoSetup(Path(d),lambda n,*a,**k:'/bin/true' if n=='codex' else None,lambda:{},lambda:{'builtin':{'agy':{'enabled':False}}})
    job.file.write_text(json.dumps({'enabled':True}))
-   with patch.object(cli_setup,'find_app',side_effect=lambda n:Path('/fixture') if n in ['claude','codex','gemini'] else None),patch.object(job,'install',return_value='/fixture/bin/gemini') as install:
-    job.run();install.assert_called_once();self.assertEqual(install.call_args.args[0],'gemini')
-    self.assertEqual(job.items['codex']['state'],'installed');self.assertEqual(job.items['claude']['state'],'disabled');self.assertEqual(job.items['agy']['state'],'absent')
-    job.run();self.assertEqual(install.call_count,1);self.assertEqual(job.items['gemini']['state'],'retry')
+   with patch.object(cli_setup,'find_app',side_effect=lambda n:Path('/fixture') if n in ['agy','codex','claude'] else None),patch.object(job,'install',return_value='/fixture/bin/claude') as install:
+    job.run();install.assert_called_once();self.assertEqual(install.call_args.args[0],'claude')
+    self.assertEqual(job.items['codex']['state'],'installed');self.assertEqual(job.items['agy']['state'],'disabled');self.assertEqual(job.items['cola']['state'],'absent')
+    job.run();self.assertEqual(install.call_count,1);self.assertEqual(job.items['claude']['state'],'retry')
  def test_failure_is_visible_and_does_not_stop_others(self):
   with tempfile.TemporaryDirectory() as d:
    job=cli_setup.AutoSetup(Path(d),lambda *a,**k:None,lambda:{},lambda:{})

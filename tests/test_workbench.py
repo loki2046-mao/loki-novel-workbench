@@ -395,28 +395,39 @@ class AuthenticationSafetyTests(unittest.TestCase):
             with self.assertRaises(bridge.EngineOutputError):bridge.stream_generate('codebuddy',sys.executable,'test',emit=lambda e,d:events.append((e,d)),timeout=5)
             self.assertFalse(any(e=='done' for e,d in events))
 
-    def test_gemini_auth_error_cannot_be_partial_success(self):
+    def test_auth_error_cannot_be_partial_success(self):
         script='import sys; print("some output"); print("Please set an Auth method in your settings.json",file=sys.stderr);sys.exit(41)'
         with tempfile.TemporaryDirectory() as tmp, patch.object(bridge,'ROOT',Path(tmp)), patch.object(bridge,'child_environment',return_value=os.environ.copy()), patch.object(bridge,'_build_generate_cmd',return_value=(["-c",script],"")):
-            with self.assertRaises(bridge.EngineOutputError):bridge.stream_generate('gemini',sys.executable,'test',timeout=5)
+            with self.assertRaises(bridge.EngineOutputError):bridge.stream_generate('codebuddy',sys.executable,'test',timeout=5)
 
 class EngineIdentityTests(unittest.TestCase):
     def test_workbuddy_never_installs_or_impersonates_codebuddy(self):
         self.assertNotIn("codebuddy", bridge.cli_setup.SPECS)
-        self.assertFalse(bridge._default_engine_config()["builtin"]["codebuddy"]["enabled"])
+        self.assertTrue(bridge._default_engine_config()["builtin"]["codebuddy"]["enabled"])
         with patch.object(bridge.cli_setup,"workbuddy_app",return_value=Path("/Applications/WorkBuddy.app")):
-            item=bridge.workbuddy_unavailable()
-        self.assertEqual(item["engine"],"workbuddy")
-        self.assertFalse(item["available"])
-        self.assertFalse(item["loginCommand"])
-        self.assertIn("尚未接入",item["statusLabel"])
+            path=bridge.executable("workbuddy")
+        self.assertEqual(path,"/Applications/WorkBuddy.app/Contents/MacOS/Electron")
+        self.assertEqual(bridge.BUILTIN_ENGINES["workbuddy"]["label"],"WorkBuddy App")
+        self.assertTrue(bridge.BUILTIN_ENGINES["workbuddy"]["streamJson"])
 
-    def test_gemini_uses_stdin_with_nonempty_prompt_and_ephemeral_readonly_trust(self):
-        prompt="长文请求"*30000
-        args,stdin=bridge._build_generate_cmd("gemini","gemini",prompt,"chosen-model",{},Path("/tmp/reply.md"),streaming=True)
-        self.assertEqual(stdin,prompt)
-        self.assertTrue(args[args.index("-p")+1])
-        self.assertIn("--skip-trust",args)
-        self.assertEqual(args[args.index("--approval-mode")+1],"plan")
-        self.assertEqual(args[args.index("--model")+1],"chosen-model")
-        self.assertNotIn(prompt,args)
+    def test_removed_clients_are_not_callable_or_provisioned(self):
+        for name in ("gemini", "doubao"):
+            self.assertNotIn(name, bridge.BUILTIN_ENGINES)
+            self.assertNotIn(name, bridge.cli_setup.SPECS)
+            self.assertNotIn(name, bridge.cli_setup.LOGIN_ARGS)
+            self.assertEqual(bridge.resolve_engine(name)[0], None)
+
+    def test_workbuddy_auto_verifies_once_and_does_not_retry_failure(self):
+        binary="/mock/WorkBuddy"
+        with patch.object(bridge, "READINESS", {}), patch.object(bridge, "engine_readiness", side_effect=lambda *a: {"state": bridge.READINESS.get("workbuddy", {}).get("state", "unverified")}), patch.object(bridge.workbuddy_bridge, "discover_models", return_value={"models": []}), patch.object(bridge.threading, "Thread") as thread:
+            bridge.prepare_workbuddy(binary)
+            bridge.prepare_workbuddy(binary)
+            self.assertEqual(thread.call_count, 1)
+            bridge.READINESS["workbuddy"]["state"]="failed"
+            bridge.prepare_workbuddy(binary)
+            self.assertEqual(thread.call_count, 1)
+
+    def test_workbuddy_unlogged_app_does_not_start_generation(self):
+        with patch.object(bridge, "engine_readiness", return_value={"state":"unverified"}), patch.object(bridge.workbuddy_bridge, "discover_models", side_effect=ValueError("not logged in")), patch.object(bridge.threading, "Thread") as thread:
+            bridge.prepare_workbuddy("/mock/WorkBuddy")
+            thread.assert_not_called()

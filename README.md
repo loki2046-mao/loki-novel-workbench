@@ -48,7 +48,7 @@ loki-novel-workbench/
 | :--- | :--- |
 | **纯本地单一数据源** | 全部采用 UTF-8 Markdown 存储，无云端数据库，100% 兼容 Obsidian，换任何工具都不丢稿 |
 | **防吃书四件套** | 每本书自带 `总纲与世界观` + `人物状态卡（含 OOC 红线）` + `伏笔与时间线` + `当前进度` |
-| **多引擎可插拔接入（v1.1.0）** | 写作助手右上角点「⚙️ 配置」按需勾选本机已订阅的 Agent CLI（**CodeBuddy CLI / Claude Code / Gemini CLI / 豆包工作 / Codex / Antigravity / Cola**），或直接接入任意 **OpenAI 兼容 API**（DeepSeek、豆包火山方舟、Kimi、智谱 GLM、通义千问、硅基流动、本地 Ollama 等）及**自定义 CLI** |
+| **多引擎可插拔接入（v1.1.0）** | 写作助手右上角点「⚙️ 配置」按需勾选本机已订阅的 Agent CLI（**WorkBuddy App / CodeBuddy CLI / Claude Code / Codex / Antigravity / Cola**），或直接接入任意 **OpenAI 兼容 API**（DeepSeek、豆包火山方舟、Kimi、智谱 GLM、通义千问、硅基流动、本地 Ollama 等）及**自定义 CLI** |
 | **护眼单页写作台** | 零构建、零外链依赖，内置多套护眼主题与字号/行距调节，支持工作台 / 双栏对照 / 专注写作 / 沉浸预览与纸面修订审阅 |
 | **一键零 API 写作包** | 即使暂不配置本机引擎，也能一键打包设定 + 人物状态 + 伏笔 + 上章结尾 + 写作 Skill，贴入任意外部 Agent 或网页会员 |
 | **私有规则隔离与本地撤销** | 自动隐藏 `_写作规则与Skill/` 等下划线目录；AI 写入前自动在本地保留历史快照，随时撤销 |
@@ -66,7 +66,7 @@ loki-novel-workbench/
 │  └── 你的小说目录/        │  • 写作助手「⚙️ 配置」弹窗 & 写作包    │
 ├─────────────────────────┴────────────────────────────────────────┤
 │            可插拔创作驱动（订阅额度 / API 自由选择）                │
-│  • 本机订阅 Agent CLI：CodeBuddy CLI / Claude / Gemini / 豆包工作 /    │
+│  • 本机订阅 Agent CLI：WorkBuddy App / CodeBuddy CLI / Claude /    │
 │    Codex / Antigravity / Cola（支持自定义路径与自定义 CLI 模板）    │
 │  • OpenAI 兼容 API：DeepSeek / 火山方舟 / Kimi / 智谱 / Ollama 等  │
 │  • 零配置兜底：桌面 Agent 直接读写目录 / 一键复制「写作包」         │
@@ -170,7 +170,7 @@ API 拒绝跨域及 HTTPS 降级重定向，防止凭据转发；稿件保存保
 
 macOS 用户在写作助手点击「开启自动接入」后，工作台检测已安装的受支持桌面客户端，为缺少 CLI 的客户端安装官方命令行工具，并自动加入引擎列表。已有 CLI 直接复用，已停用的引擎跳过；安装失败会提示，可点击重试。可随时关闭后续自动安装，正在安装的任务会完成，已有 CLI 保留。公开版默认关闭，不会仅因打开页面就下载软件。Node.js/npm 是部分 CLI 的前提；安装会使用网络和磁盘空间。
 
-支持的桌面识别范围为 Claude、Gemini、豆包工作、Codex、Antigravity、Cola；不是扫描电脑上的所有软件。无需手动填 CLI 路径。安装成功不代表已登录或模型请求已验收；首次启动会显示使用前准备引导：检测并安装 → 官方登录 → 验证连接；只有通过 OK 短句测试的内置 CLI 才能生成。登录验证失败留在引导中，不触碰小说。可只准备需要的引擎，其他稍后处理。工作台不读取或复制账号凭据。API 接入（OpenAI 兼容）与自定义 CLI 标签保持可用。
+支持的桌面识别范围为 Claude、Codex、Antigravity、Cola（WorkBuddy App 单独直连）；不是扫描电脑上的所有软件。无需手动填 CLI 路径。安装成功不代表已登录或模型请求已验收；首次启动会显示使用前准备引导：检测并安装 → 官方登录 → 验证连接；只有通过 OK 短句测试的内置 CLI 才能生成。登录验证失败留在引导中，不触碰小说。可只准备需要的引擎，其他稍后处理。工作台不读取或复制账号凭据。API 接入（OpenAI 兼容）与自定义 CLI 标签保持可用。
 
 升级同时保留旧桌面版的 moliu:* 偏好，迁移到 writer:*，包括皮肤、模型选择和每本书的风格卡/Skill 绑定；已有新版偏好不覆盖。
 
@@ -180,7 +180,7 @@ macOS 用户在写作助手点击「开启自动接入」后，工作台检测�
 - GitHub 仓库右上角 Watch → Custom → Releases 可订阅新发布。通知通过订阅者自己的 GitHub 设置投递；仅 Star 仓库不等于订阅 Release，单纯推送代码或标签也不等于发布 Release。
 - 本版随初始化/升级一并安装 cli_setup.py；_cli-auto-setup.json 是本机设置，不随仓库分发，不覆盖已有配置。
 
-安装渠道：[CodeBuddy 官方文档](https://www.codebuddy.ai/docs/cli/installation)、[Gemini CLI 官方文档](https://geminicli.com/docs/get-started/)、[豆包官方 npm 包](https://www.npmjs.com/package/@bytedance/doubao-cli)、[Antigravity 官方文档](https://antigravity.google/docs/cli/tutorial/)。通知规则：[GitHub 官方说明](https://docs.github.com/en/subscriptions-and-notifications/get-started/configuring-notifications)。
+安装渠道：[WorkBuddy](https://www.workbuddy.cn/)、[CodeBuddy 官方文档](https://www.codebuddy.ai/docs/cli/installation)、[Antigravity 官方文档](https://antigravity.google/docs/)。通知规则：[GitHub 官方说明](https://docs.github.com/en/subscriptions-and-notifications/get-started/configuring-notifications)。
 
 ### 认证与稿件保护修复
 
@@ -188,6 +188,6 @@ macOS 用户在写作助手点击「开启自动接入」后，工作台检测�
 
 ### 接入对象纠正与实测边界
 
-WorkBuddy App 与独立 CodeBuddy CLI 分开处理。不得因检测到 WorkBuddy App 而安装 CodeBuddy，也不得将 CodeBuddy 标成 WorkBuddy。WorkBuddy App 直连尚未通过验收，界面明确显示「尚未接入」；独立 CodeBuddy CLI 仅保留可选适配，默认停用，不要求 WorkBuddy 用户登录它。
+WorkBuddy App 独立接入：检测官方 App，通过本机 broker 委托 App 内置执行器调用，复用 App 登录。用户打开并登录 App、保持运行，返回工作台后自动检测并发送一次 OK 验证；失败不自动循环重试。模型列表实时读取账号目录，默认 auto，可手动选模，不承诺跟随 App 中的手选模型。独立 CodeBuddy CLI 保留，不因 WorkBuddy 检测而安装它。协议随 App 版本可能变化；当前实测 WorkBuddy 5.11.3。
 
-Gemini 在工作台自建的空临时目录运行；单次 `--skip-trust` 配合只读 `--approval-mode plan`，不修改用户的全局信任目录。提示词通过标准输入传送，`-p` 使用非空指令。认证未完成时仍必须拦截，不承诺桌面 Gemini 登录会自动覆盖 CLI。
+独立 Gemini CLI 和豆包工作 CLI 已从内置调用、配置、登录与自动安装列表移除，旧本机安装和账号文件不删除。OpenAI 兼容 API 和自定义 CLI 保留。Antigravity 仍独立保留，但当前账号 Gemini 周额度为 0，尚未验收生成成功；不能宣称所有引擎可用。

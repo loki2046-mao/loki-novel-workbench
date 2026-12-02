@@ -74,6 +74,11 @@ def _std_candidates(name, extra=()):
 
 
 BUILTIN_ENGINES = {
+    "workbuddy": {
+        "label": "WorkBuddy App", "candidates": [], "supportsModel": True, "streamJson": True,
+        "installHint": "打开并登录 WorkBuddy App，保持 App 运行；返回工作台后自动连接并验证。",
+        "docUrl": "https://www.workbuddy.cn/",
+    },
     "codebuddy": {
         "label": "CodeBuddy CLI（独立工具，非 WorkBuddy App）",
         "candidates": _std_candidates("codebuddy", [Path.home() / ".codebuddy/bin/codebuddy"]),
@@ -89,22 +94,6 @@ BUILTIN_ENGINES = {
         "streamJson": True,
         "installHint": "curl -fsSL https://claude.ai/install.sh | bash",
         "docUrl": "https://code.claude.com/docs/en/cli-reference",
-    },
-    "gemini": {
-        "label": "Gemini CLI (gemini)",
-        "candidates": _std_candidates("gemini"),
-        "supportsModel": True,
-        "streamJson": True,
-        "installHint": "npm install -g @google/gemini-cli",
-        "docUrl": "https://geminicli.com/docs/cli/tutorials/automation/",
-    },
-    "doubao": {
-        "label": "豆包工作 (doubao)",
-        "candidates": _std_candidates("doubao"),
-        "supportsModel": True,
-        "streamJson": False,
-        "installHint": "npm install -g '@bytedance/doubao-cli' --registry=https://registry.npmjs.org/",
-        "docUrl": "https://www.doubao.com/work/docs/zh-cn/doubao-cli",
     },
     "codex": {
         "label": "Codex (codex)",
@@ -151,7 +140,7 @@ def _default_engine_config():
     return {
         "version": 1,
         "initialized": False,
-        "builtin": {k: {"enabled": k != "codebuddy", "path": ""} for k in BUILTIN_ENGINES},
+        "builtin": {k: {"enabled": True, "path": ""} for k in BUILTIN_ENGINES},
         "apis": [],
         "customClis": [],
     }
@@ -344,9 +333,13 @@ def save_engine_config(payload):
 
 
 import cli_setup
+import workbuddy_bridge
 
 
 def executable(engine, custom_path="", env=None):
+    if engine == "workbuddy":
+        app = cli_setup.workbuddy_app()
+        return str(app / "Contents/MacOS/Electron") if app else None
     # Finder and terminal PATHs differ; prefer the same known client in both.
     search_path = (env or {}).get("PATH") if env else None
     if custom_path:
@@ -392,6 +385,8 @@ def child_environment():
 
 
 def cli_detail(stderr, stdout=""):
+    if "This client is no longer supported for Gemini Code Assist for individuals" in (stderr or "") + (stdout or ""):
+        return "Google 已停止通过 Gemini CLI 为个人账号提供此服务；无需反复登录。请使用 Antigravity，或为 Gemini CLI 配置受支持的企业/API 认证。"
     text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", stderr or stdout or "")
     text = re.sub(r"(?i)(Bearer\s+)[^\s\"']+", r"\1[redacted]", text)
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -626,16 +621,6 @@ def resolve_engine(engine_id, cfg=None):
     return None, None
 
 
-def workbuddy_unavailable():
-    app = cli_setup.workbuddy_app()
-    return dict(engine="workbuddy", label="WorkBuddy App", kind="desktop", enabled=False,
-                installed=bool(app), available=False, path=str(app or ""), supportsModel=False,
-                models=[], defaultModel="", modelError="", installHint="", docUrl="https://open.workbuddy.cn/docs/third-party-app",
-                reason="尚未完成 WorkBuddy App 直连接入；不会以 CodeBuddy CLI 替代。",
-                statusLabel="尚未接入", state="unsupported", message="已检测到 WorkBuddy App，但直连尚未通过验证；不要求登录 CodeBuddy。",
-                loginCommand="", loginRequired=False)
-
-
 def engine_catalog(force=False):
     global CATALOG_CACHE
     with CATALOG_LOCK:
@@ -669,8 +654,16 @@ def engine_catalog(force=False):
                 docUrl=meta.get("docUrl", ""),
                 modelError="",
             )
+            if name == "workbuddy":
+                item["modelSelectionNote"] = "复用 WorkBuddy App 登录；默认使用内置执行器 auto，可从账号实时目录选模。"
             if name == "cola":
                 item["modelSelectionNote"] = "当前 Cola CLI 仅支持全局切模；此处使用客户端默认模型。"
+            if available and name == "workbuddy":
+                try: item.update(workbuddy_bridge.discover_models())
+                except (OSError, ValueError, KeyError, TypeError):
+                    item["modelError"] = "请打开并登录 WorkBuddy App，保持运行后重新检测。"
+                    item["available"] = False
+                    item["reason"] = item["modelError"]
             if available and name in {"agy", "codex", "cola"}:
                 try:
                     item.update(discover_models(name, path, env))
@@ -678,14 +671,18 @@ def engine_catalog(force=False):
                     item["modelError"] = f"模型查询失败：{error}"
             item["setup"] = AUTO_SETUP.snapshot()["items"].get(name, {})
             item["loginRequired"] = bool(re.search(r"authentication required|unauthenticated|not logged|login required", item["modelError"], re.I))
+            if name == "workbuddy" and available and not item["modelError"]:
+                prepare_workbuddy(path)
             item["readiness"] = engine_readiness(name, path)
-            item["loginCommand"] = cli_setup.login_command(name, path)
+            item["loginCommand"] = "打开 WorkBuddy App" if name == "workbuddy" and path else cli_setup.login_command(name, path)
             item["statusLabel"] = ("已验证" if item["readiness"]["state"] == "ready" else "需要登录" if item["loginRequired"] else "待验证" if installed else "安装中" if item["setup"].get("state") == "installing" else "未安装")
+            if name == "workbuddy" and installed and item["modelError"]:
+                item["statusLabel"] = "请打开 App"
+                item["readiness"] = dict(state="unverified", message=item["modelError"])
             return item
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             engines = list(pool.map(discover_builtin, BUILTIN_ENGINES))
-        engines.insert(0, workbuddy_unavailable())
 
 
         for api in cfg.get("apis", []):
@@ -850,8 +847,10 @@ def _build_generate_cmd(engine, binary, prompt, model, env, result_file, streami
             args += ["--model", model]
         args += ["-"]
         return args, prompt
-    if engine == "codebuddy":
-        args = ["-p"]
+    if engine in {"codebuddy", "workbuddy"}:
+        prefix = [str(cli_setup.workbuddy_app() / "Contents/Resources/app.asar/cli/dist/codebuddy-lite-wb.mjs")] if engine == "workbuddy" else []
+        args = prefix + ["-p"]
+        if engine == "workbuddy": args += ["--setting-sources", "none", "--no-session-persistence"]
         if streaming:
             args += ["--output-format", "stream-json", "--include-partial-messages"]
         if model:
@@ -932,6 +931,21 @@ def engine_readiness(engine, binary):
         if item.get("binary") != binary:
             return {"state": "unverified", "message": "CLI 已安装，尚未完成登录验证"}
         return {k: v for k, v in item.items() if k != "binary"}
+
+
+def prepare_workbuddy(binary):
+    """Automatically verify an authenticated App once; never retry failed calls in a loop."""
+    if not binary:
+        return
+    with READINESS_LOCK:
+        if engine_readiness("workbuddy", binary)["state"] != "unverified":
+            return
+        try:
+            workbuddy_bridge.discover_models()
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        READINESS["workbuddy"] = dict(binary=binary, state="verifying", message="已连接 WorkBuddy App，正在自动验证（仅发送 OK，不读取小说）…")
+        threading.Thread(target=verify_engine, args=("workbuddy", binary), daemon=True).start()
 
 
 def invalidate_engine(engine, binary, error):
@@ -1142,6 +1156,9 @@ def stream_generate_api(api_spec, prompt, model="", emit=None, timeout=900):
 
 
 def generate(engine, binary, prompt, model="", kind="builtin", spec=None):
+    if engine == "workbuddy" and kind == "builtin":
+        return stream_generate(engine, binary, prompt, model, kind=kind, spec=spec)["text"]
+
     if kind == "api":
         return generate_api(spec, prompt, model)
     env = child_environment()
@@ -1193,13 +1210,18 @@ def _open_live_draft(engine):
 
 def stream_generate(engine, binary, prompt, model="", emit=None, timeout=1800, idle_secs=None, kind="builtin", spec=None, persist_draft=True):
     """Run CLI or API generation with live streaming, live disk persistence, and partial-output preservation."""
+    if engine == "workbuddy" and not (spec or {}).get("_workbuddy_runtime"):
+        with workbuddy_bridge.runtime(child_environment(), model) as runtime:
+            return stream_generate(engine, runtime["binary"], prompt, model, emit=emit, timeout=timeout,
+                                   idle_secs=idle_secs, kind=kind, spec={"_workbuddy_runtime": runtime}, persist_draft=persist_draft)
+
     emit = emit or (lambda event, payload: None)
     if kind == "api":
         return stream_generate_api(spec, prompt, model, emit=emit, timeout=min(timeout, 900))
     effective_idle_secs = AGY_POST_OUTPUT_IDLE_SECS if idle_secs is None else float(idle_secs)
     is_stream_json = kind == "builtin" and bool(BUILTIN_ENGINES.get(engine, {}).get("streamJson"))
     is_plain_stream = kind == "custom_cli" or engine == "doubao"
-    env = child_environment()
+    env = (spec or {}).get("_workbuddy_runtime", {}).get("env") or child_environment()
     start = time.monotonic()
     draft_path, draft_fp = _open_live_draft(engine) if persist_draft else (None, None)
     with tempfile.TemporaryDirectory(prefix="loki-writing-") as work:
@@ -1552,11 +1574,14 @@ class Handler(SimpleHTTPRequestHandler):
             for name, meta in BUILTIN_ENGINES.items():
                 entry = cfg["builtin"].get(name, {})
                 binary = executable(name, entry.get("path", ""), env=env)
+                if name == "workbuddy" and entry.get("enabled", True):
+                    prepare_workbuddy(binary)
                 status = engine_readiness(name, binary)
+                if name == "workbuddy" and binary and status["state"] == "unverified":
+                    status = dict(state="unverified", message="请打开并登录 WorkBuddy App；保持运行后将自动连接。")
                 if not binary:
                     status = dict(state="missing", message=setup["items"].get(name, {}).get("message", "尚未安装 CLI，可先检测并安装"))
                 items.append(dict(engine=name, label=meta["label"], installed=bool(binary), enabled=entry.get("enabled", True), **status))
-            items.insert(0, workbuddy_unavailable())
             return self.reply(200, {"ok": True, "installing": setup["running"], "engines": items})
         if url_path == "/api/clients/setup":
             return self.reply(200, {"ok": True, **AUTO_SETUP.snapshot()})
@@ -1651,6 +1676,11 @@ class Handler(SimpleHTTPRequestHandler):
                 if cfg.get("enabled") is False:
                     raise ValueError("请先启用该客户端")
                 hit = executable(name, cfg.get("path", ""), env=child_environment())
+                if name == "workbuddy":
+                    app = cli_setup.workbuddy_app()
+                    if not app: raise ValueError("请先安装 WorkBuddy App")
+                    subprocess.run(["/usr/bin/open", str(app)], check=True, timeout=10)
+                    return self.reply(200, {"ok": True, "message": "已打开 WorkBuddy App；登录后回到工作台验证，无需 CodeBuddy 登录。"})
                 return self.reply(200, cli_setup.open_login(name, hit, child_environment()))
             except (ValueError, OSError, subprocess.SubprocessError) as error:
                 return self.reply(400, {"ok": False, "error": str(error)})

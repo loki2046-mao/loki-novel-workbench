@@ -4,13 +4,11 @@ from pathlib import Path
 
 SPECS = {
  'claude': ('Claude.app', 'com.anthropic.claudefordesktop', '@anthropic-ai/claude-code'),
- 'gemini': ('Gemini.app', 'com.google.GeminiMacOS', '@google/gemini-cli'),
- 'doubao': ('DoubaoWork.app', 'com.work.pc.doubao', '@bytedance/doubao-cli'),
  'codex': ('Codex.app', 'com.openai.codex', '@openai/codex'),
  'agy': ('Antigravity.app', 'com.google.antigravity', None),
  'cola': ('Cola.app', 'ai.colaos.desktop', None),
 }
-LOGIN_ARGS = {'agy':['acp','--login'], 'codex':['login'], 'claude':['auth','login'], 'codebuddy':[], 'gemini':[], 'doubao':['login'], 'cola':['login']}
+LOGIN_ARGS = {'agy':['acp','--login'], 'codex':['login'], 'claude':['auth','login'], 'codebuddy':[], 'cola':['login']}
 PREFIX = Path.home()/'.local/share/loki-workbench/clis'
 
 def workbuddy_app():

@@ -1,6 +1,6 @@
 ---
 name: loki-novel-workbench
-version: 1.2.2
+version: 1.2.3
 description: Build a pure-local, zero-API-key personal novel writing workbench (loki-novel-workbench) inside a user's local folder using bundled templates, an eye-care single-page HTML editor, an init script, and the user's existing AI subscription. Use when the user sends the repository URL, asks to update 小说工作台 / this Skill / an existing workbench, or asks to build a local novel workbench, set up an Obsidian-compatible fiction writing space, organize novel drafts with character sheets and outlines, or create a zero-API writing tool powered by their existing AI agent subscription.
 ---
 
@@ -21,7 +21,7 @@ Build a complete, pure-local, zero-API-key personal novel writing workbench. Ins
 ### Step 1: Confirm Target Directory & Preferred Agent(s)
 
 1. Ask the user which local folder should host their novel library (for example, `~/Documents/MyNovels`), unless they already specified a path.
-2. Ask which AI agent subscription(s) or API(s) they plan to use (e.g., CodeBuddy CLI `codebuddy` (not WorkBuddy App), Claude Code `claude`, Gemini CLI `gemini`, 豆包工作 `doubao`, Codex `codex`, Antigravity `agy`, Cola `cola`, an OpenAI-compatible API, or clipboard-only Writing Pack).
+2. Ask which AI agent subscription(s) or API(s) they plan to use (e.g., WorkBuddy App `workbuddy`, standalone CodeBuddy CLI `codebuddy`, Claude Code `claude`, Codex `codex`, Antigravity `agy`, Cola `cola`, an OpenAI-compatible API, or clipboard-only Writing Pack).
 
 ### Step 2: Run the Scaffold Script
 
@@ -89,10 +89,10 @@ Ship `assets/cli_setup.py` with the runtime. macOS automatic provisioning is opt
 
 验证只发送独立的 OK 短句，不发送小说；通过才解锁该引擎。其余引擎可以稍后准备，API 与自定义 CLI 配置入口保留。验证状态最多保留七天，CLI 路径或版本变化需重验，真实生成失败也会撤销验证状态。
 
-CLI 登录提示、结构化错误、流式错误和不完整连接不得作为正文或全文替换候选。实时输出暂存独立草稿；收到有效完成结果后才写回编辑器。中断时保留独立草稿，不能以零丢稿为由覆盖原稿。验收应包含未登录 CodeBuddy CLI / Gemini 不改稿与已登录引擎短句成功。
+CLI 登录提示、结构化错误、流式错误和不完整连接不得作为正文或全文替换候选。实时输出暂存独立草稿；收到有效完成结果后才写回编辑器。中断时保留独立草稿，不能以零丢稿为由覆盖原稿。验收应包含未登录 CodeBuddy CLI 认证失败不改稿与已登录引擎短句成功。
 
 ### 接入对象纠正与实测边界
 
-WorkBuddy App 与独立 CodeBuddy CLI 分开处理。不得因检测到 WorkBuddy App 而安装 CodeBuddy，也不得将 CodeBuddy 标成 WorkBuddy。WorkBuddy App 直连尚未通过验收，界面明确显示「尚未接入」；独立 CodeBuddy CLI 仅保留可选适配，默认停用，不要求 WorkBuddy 用户登录它。
+WorkBuddy App 独立接入：检测官方 App，通过本机 broker 委托 App 内置执行器调用，复用 App 登录。用户打开并登录 App、保持运行，返回工作台后自动检测并发送一次 OK 验证；失败不自动循环重试。模型列表实时读取账号目录，默认 auto，可手动选模，不承诺跟随 App 中的手选模型。独立 CodeBuddy CLI 保留，不因 WorkBuddy 检测而安装它。协议随 App 版本可能变化；当前实测 WorkBuddy 5.11.3。
 
-Gemini 在工作台自建的空临时目录运行；单次 `--skip-trust` 配合只读 `--approval-mode plan`，不修改用户的全局信任目录。提示词通过标准输入传送，`-p` 使用非空指令。认证未完成时仍必须拦截，不承诺桌面 Gemini 登录会自动覆盖 CLI。
+独立 Gemini CLI 和豆包工作 CLI 已从内置调用、配置、登录与自动安装列表移除，旧本机安装和账号文件不删除。OpenAI 兼容 API 和自定义 CLI 保留。Antigravity 仍独立保留，但当前账号 Gemini 周额度为 0，尚未验收生成成功；不能宣称所有引擎可用。
