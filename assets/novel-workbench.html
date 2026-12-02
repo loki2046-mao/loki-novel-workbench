@@ -2549,13 +2549,13 @@
       const s = (text || "").trim();
       if (/(迭代|复盘|总结.*(改|修改|偏好|原因)|写进.*(skill|技能|风格卡|方法论)|更新.*(skill|风格卡)|去\s*ai\s*味.*(skill|规则)|记住.*(规则|不要用|以后别)|沉淀.*(skill|规则))/i.test(s)) return "iterate_skill";
       if (/(最近\s*[几两二三四五六七八九十\d]+\s*章|这\s*[几两二三四五六七八九十\d]+\s*章|前\s*[几两二三四五六七八九十\d]+\s*章|后\s*[几两二三四五六七八九十\d]+\s*章|多章|跨章|通篇|全书|全部章节|前面几章|后面几章|第\s*\d+\s*(?:到|至|~|-|—)\s*第?\s*\d+\s*章|第\s*\d+\s*章[、,，和与及]\s*第\s*\d+\s*章)/i.test(s)) return "edit_multi";
+      if (/(商量|聊聊|讨论一下|帮我想想|给点建议|你觉得.*(合理|好不好|怎么样)|卡文|卡点|分析一下|不改文件|先别写)/i.test(s) && !/(帮我改|直接改|写上|写进|续写)/.test(s)) return "chat";
       if (/(开新的一章|开新一章|新开一章|新建一章|新建下一章|写下一章|下一章|新章)/i.test(s)) return "new_chapter";
       if (/(继续往后写|往后写|往后续写|接着写|往下写|续写|接下去写|继续写下去)/i.test(s)) return "continue";
       const lastMsg = chatHistory[chatHistory.length - 1];
       if ((pendingReviseOutlineIdx >= 0 && chatHistory[pendingReviseOutlineIdx]?.outlineSeed !== undefined) || (lastMsg && lastMsg.role === "ai" && lastMsg.outlineSeed !== undefined)) {
         return "revise_outline";
       }
-      if (/(商量|聊聊|讨论一下|帮我想想|给点建议|你觉得.*(合理|好不好|怎么样)|卡文|卡点|分析一下|不改文件|先别写)/i.test(s) && !/(帮我改|直接改|写上|写进|续写)/.test(s)) return "chat";
       const chMatch = s.match(/第\s*(\d+)\s*章/);
       if (chMatch) {
         const reqNum = Number(chMatch[1]);

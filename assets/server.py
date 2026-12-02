@@ -901,6 +901,8 @@ def _extract_stream_json_text(obj, accumulated):
         for key in ("text", "delta", "content"):
             if isinstance(obj.get(key), str):
                 return obj[key], None
+    if ev_type == "message" and obj.get("delta") is True and obj.get("role") == "assistant":
+        return obj.get("content", ""), None
     if ev_type in {"assistant", "message"}:
         msg = obj.get("message") if isinstance(obj.get("message"), dict) else obj
         if msg.get("role", "assistant") == "assistant":
