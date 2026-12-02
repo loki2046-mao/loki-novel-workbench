@@ -21,7 +21,7 @@ class SetupTests(unittest.TestCase):
    job=cli_setup.AutoSetup(Path(d),lambda *a,**k:None,lambda:{},lambda:{})
    job.file.write_text(json.dumps({'enabled':True}))
    with patch.object(cli_setup,'find_app',return_value=Path('/fixture')),patch.object(job,'install',side_effect=ValueError('offline')):
-    job.run();self.assertEqual(len(job.items),7);self.assertTrue(all(v['state']=='failed' for v in job.items.values()));self.assertFalse(job.running)
+    job.run();self.assertEqual(set(job.items),set(cli_setup.SPECS));self.assertTrue(all(v['state']=='failed' for v in job.items.values()));self.assertFalse(job.running)
  def test_login_shell_quoting(self):
   self.assertEqual(cli_setup.login_command('agy','/path with space/agy'),"'/path with space/agy' acp --login")
  def test_enable_and_disable_preserve_retry_state(self):

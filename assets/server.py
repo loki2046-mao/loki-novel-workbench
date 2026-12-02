@@ -75,7 +75,7 @@ def _std_candidates(name, extra=()):
 
 BUILTIN_ENGINES = {
     "codebuddy": {
-        "label": "WorkBuddy (codebuddy)",
+        "label": "CodeBuddy CLI（独立工具，非 WorkBuddy App）",
         "candidates": _std_candidates("codebuddy", [Path.home() / ".codebuddy/bin/codebuddy"]),
         "supportsModel": True,
         "streamJson": True,
@@ -151,7 +151,7 @@ def _default_engine_config():
     return {
         "version": 1,
         "initialized": False,
-        "builtin": {k: {"enabled": True, "path": ""} for k in BUILTIN_ENGINES},
+        "builtin": {k: {"enabled": k != "codebuddy", "path": ""} for k in BUILTIN_ENGINES},
         "apis": [],
         "customClis": [],
     }
@@ -626,6 +626,16 @@ def resolve_engine(engine_id, cfg=None):
     return None, None
 
 
+def workbuddy_unavailable():
+    app = cli_setup.workbuddy_app()
+    return dict(engine="workbuddy", label="WorkBuddy App", kind="desktop", enabled=False,
+                installed=bool(app), available=False, path=str(app or ""), supportsModel=False,
+                models=[], defaultModel="", modelError="", installHint="", docUrl="https://open.workbuddy.cn/docs/third-party-app",
+                reason="尚未完成 WorkBuddy App 直连接入；不会以 CodeBuddy CLI 替代。",
+                statusLabel="尚未接入", state="unsupported", message="已检测到 WorkBuddy App，但直连尚未通过验证；不要求登录 CodeBuddy。",
+                loginCommand="", loginRequired=False)
+
+
 def engine_catalog(force=False):
     global CATALOG_CACHE
     with CATALOG_LOCK:
@@ -675,6 +685,8 @@ def engine_catalog(force=False):
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             engines = list(pool.map(discover_builtin, BUILTIN_ENGINES))
+        engines.insert(0, workbuddy_unavailable())
+
 
         for api in cfg.get("apis", []):
             enabled = bool(api.get("enabled", True))
@@ -853,7 +865,7 @@ def _build_generate_cmd(engine, binary, prompt, model, env, result_file, streami
             args += ["--model", model]
         return args, prompt
     if engine == "gemini":
-        args = ["-p", ""]
+        args = ["-p", "请按标准输入中的完整请求回答。", "--skip-trust", "--approval-mode", "plan"]
         if streaming:
             args += ["--output-format", "stream-json"]
         if model:
@@ -1544,6 +1556,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if not binary:
                     status = dict(state="missing", message=setup["items"].get(name, {}).get("message", "尚未安装 CLI，可先检测并安装"))
                 items.append(dict(engine=name, label=meta["label"], installed=bool(binary), enabled=entry.get("enabled", True), **status))
+            items.insert(0, workbuddy_unavailable())
             return self.reply(200, {"ok": True, "installing": setup["running"], "engines": items})
         if url_path == "/api/clients/setup":
             return self.reply(200, {"ok": True, **AUTO_SETUP.snapshot()})

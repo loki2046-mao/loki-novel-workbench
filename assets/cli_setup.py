@@ -3,7 +3,6 @@ import json, os, plistlib, shlex, shutil, subprocess, tempfile, threading, time
 from pathlib import Path
 
 SPECS = {
- 'codebuddy': ('WorkBuddy.app', 'com.tencent.workbuddy.mac', '@tencent-ai/codebuddy-code'),
  'claude': ('Claude.app', 'com.anthropic.claudefordesktop', '@anthropic-ai/claude-code'),
  'gemini': ('Gemini.app', 'com.google.GeminiMacOS', '@google/gemini-cli'),
  'doubao': ('DoubaoWork.app', 'com.work.pc.doubao', '@bytedance/doubao-cli'),
@@ -13,6 +12,15 @@ SPECS = {
 }
 LOGIN_ARGS = {'agy':['acp','--login'], 'codex':['login'], 'claude':['auth','login'], 'codebuddy':[], 'gemini':[], 'doubao':['login'], 'cola':['login']}
 PREFIX = Path.home()/'.local/share/loki-workbench/clis'
+
+def workbuddy_app():
+ for directory in [Path('/Applications'), Path.home()/'Applications']:
+  app=directory/'WorkBuddy.app'
+  try:
+   if plistlib.loads((app/'Contents/Info.plist').read_bytes()).get('CFBundleIdentifier') == 'com.tencent.workbuddy.mac':
+    return app
+  except (OSError,ValueError,plistlib.InvalidFileException): pass
+ return None
 
 def managed_binary(name):
  return PREFIX/name/'bin'/name
@@ -136,7 +144,7 @@ def open_login(name, binary, env=None):
  script.write_text("#!/bin/sh\ncd " + shlex.quote(str(login_dir)) + " || exit 1\n" +
                    'export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:"$PATH"\n' +
                    "".join("export " + k + "=" + shlex.quote(v) + "\n" for k,v in (env or {}).items() if k.lower() in {'http_proxy','https_proxy','all_proxy','no_proxy'}) +
-                   "printf '请完成官方登录。WorkBuddy 如未自动弹出登录，请输入 /login。完成后回到小说工作台点击验证连接。\\n'\n" +
+                   "printf '请完成官方登录。CodeBuddy CLI 如未自动弹出登录，请输入 /login。完成后回到小说工作台点击验证连接。\\n'\n" +
                    login_command(name,binary) + "\n")
  script.chmod(0o700)
  subprocess.run(['/usr/bin/open','-a','Terminal',str(script)],check=True,timeout=10)

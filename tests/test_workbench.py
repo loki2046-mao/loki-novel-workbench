@@ -289,9 +289,9 @@ class HttpTests(unittest.TestCase):
             generate.assert_not_called()
 
     def test_unverified_cli_is_blocked_before_prompt_or_generation(self):
-        with patch.object(bridge, "engine_readiness", return_value={"state":"unverified"}), patch.object(bridge, "executable", return_value="codebuddy"), patch.object(bridge, "stream_generate") as stream, patch.object(bridge,"generate") as generate:
+        with patch.object(bridge, "engine_readiness", return_value={"state":"unverified"}), patch.object(bridge, "executable", return_value="claude"), patch.object(bridge, "stream_generate") as stream, patch.object(bridge,"generate") as generate:
             for route in ["/api/generate", "/api/generate/stream"]:
-                status,body=self.request(route,dict(engine="codebuddy",prompt="private manuscript"))
+                status,body=self.request(route,dict(engine="claude",prompt="private manuscript"))
                 self.assertEqual(status,409)
                 self.assertEqual(json.loads(body)["code"],"engine_not_ready")
             stream.assert_not_called();generate.assert_not_called()
@@ -399,3 +399,24 @@ class AuthenticationSafetyTests(unittest.TestCase):
         script='import sys; print("some output"); print("Please set an Auth method in your settings.json",file=sys.stderr);sys.exit(41)'
         with tempfile.TemporaryDirectory() as tmp, patch.object(bridge,'ROOT',Path(tmp)), patch.object(bridge,'child_environment',return_value=os.environ.copy()), patch.object(bridge,'_build_generate_cmd',return_value=(["-c",script],"")):
             with self.assertRaises(bridge.EngineOutputError):bridge.stream_generate('gemini',sys.executable,'test',timeout=5)
+
+class EngineIdentityTests(unittest.TestCase):
+    def test_workbuddy_never_installs_or_impersonates_codebuddy(self):
+        self.assertNotIn("codebuddy", bridge.cli_setup.SPECS)
+        self.assertFalse(bridge._default_engine_config()["builtin"]["codebuddy"]["enabled"])
+        with patch.object(bridge.cli_setup,"workbuddy_app",return_value=Path("/Applications/WorkBuddy.app")):
+            item=bridge.workbuddy_unavailable()
+        self.assertEqual(item["engine"],"workbuddy")
+        self.assertFalse(item["available"])
+        self.assertFalse(item["loginCommand"])
+        self.assertIn("尚未接入",item["statusLabel"])
+
+    def test_gemini_uses_stdin_with_nonempty_prompt_and_ephemeral_readonly_trust(self):
+        prompt="长文请求"*30000
+        args,stdin=bridge._build_generate_cmd("gemini","gemini",prompt,"chosen-model",{},Path("/tmp/reply.md"),streaming=True)
+        self.assertEqual(stdin,prompt)
+        self.assertTrue(args[args.index("-p")+1])
+        self.assertIn("--skip-trust",args)
+        self.assertEqual(args[args.index("--approval-mode")+1],"plan")
+        self.assertEqual(args[args.index("--model")+1],"chosen-model")
+        self.assertNotIn(prompt,args)
