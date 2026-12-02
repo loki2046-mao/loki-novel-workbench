@@ -124,17 +124,20 @@ def login_command(name,binary):
  return shlex.join([binary,*LOGIN_ARGS[name]]) if binary and name in LOGIN_ARGS else ''
 
 
-def open_login(name, binary):
+def open_login(name, binary, env=None):
  if name not in LOGIN_ARGS or not binary:
   raise ValueError("未找到可登录的 CLI")
  # A fixed official executable + allowlisted arguments; never accept a shell command from HTTP.
  folder=PREFIX/name
  folder.mkdir(parents=True,exist_ok=True)
+ login_dir=folder/'login-workspace'
+ login_dir.mkdir(exist_ok=True)
  script=folder/'official-login.command'
- script.write_text("#!/bin/sh\ncd " + shlex.quote(str(Path.home())) + " || exit 1\n" +
+ script.write_text("#!/bin/sh\ncd " + shlex.quote(str(login_dir)) + " || exit 1\n" +
                    'export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:"$PATH"\n' +
-                   "printf '请完成官方登录，完成后回到小说工作台点击检测。\\n'\n" +
+                   "".join("export " + k + "=" + shlex.quote(v) + "\n" for k,v in (env or {}).items() if k.lower() in {'http_proxy','https_proxy','all_proxy','no_proxy'}) +
+                   "printf '请完成官方登录。WorkBuddy 如未自动弹出登录，请输入 /login。完成后回到小说工作台点击验证连接。\\n'\n" +
                    login_command(name,binary) + "\n")
  script.chmod(0o700)
  subprocess.run(['/usr/bin/open','-a','Terminal',str(script)],check=True,timeout=10)
- return {"ok":True,"message":"已打开官方登录终端；登录完成后点击检测"}
+ return {"ok":True,"message":"已打开官方登录终端；登录完成后点击验证连接"}

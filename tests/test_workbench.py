@@ -225,7 +225,7 @@ class HttpTests(unittest.TestCase):
         (root / "private.md").write_text("private manuscript")
         self.http = bridge.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a, **kw: bridge.Handler(*a, directory=str(root), **kw))
         self.url = "http://127.0.0.1:" + str(self.http.server_port)
-        self.patches = [patch.object(bridge, "ROOT", root), patch.object(bridge, "HOSTS", {self.url.split("//")[1]}), patch.object(bridge, "ORIGINS", {self.url})]
+        self.patches = [patch.object(bridge, "AUTO_SETUP", bridge.cli_setup.AutoSetup(root, bridge.executable, bridge.child_environment, bridge.load_engine_config)), patch.object(bridge, "ROOT", root), patch.object(bridge, "HOSTS", {self.url.split("//")[1]}), patch.object(bridge, "ORIGINS", {self.url})]
         for p in self.patches: p.start()
         self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
         self.thread.start()
@@ -268,6 +268,8 @@ class HttpTests(unittest.TestCase):
             self.assertFalse(job.settings()["enabled"])
 
     def test_generation_passes_model_and_returns_diagnostic(self):
+        self.addCleanup(bridge.READINESS.clear)
+        bridge.READINESS["codex"] = dict(binary="codex", state="ready", message="test")
         payload = dict(engine="codex", model="selected", prompt="只回复 OK")
         with patch.object(bridge, "executable", return_value="codex"), patch.object(bridge, "generate", return_value="OK") as generate:
             status, body = self.request("/api/generate", payload)
@@ -278,6 +280,22 @@ class HttpTests(unittest.TestCase):
             status, body = self.request("/api/generate", payload)
             self.assertEqual(status, 502); self.assertIn("model unsupported", json.loads(body)["error"])
         self.assertEqual(self.request("/api/generate", {**payload, "model": "bad;command"})[0], 400)
+
+    def test_readiness_is_get_and_not_a_model_probe(self):
+        with patch.object(bridge, "executable", return_value=None), patch.object(bridge,"stream_generate") as generate:
+            status,body=self.request("/api/clients/readiness")
+            self.assertEqual(status,200)
+            self.assertTrue(json.loads(body)["engines"])
+            generate.assert_not_called()
+
+    def test_unverified_cli_is_blocked_before_prompt_or_generation(self):
+        with patch.object(bridge, "engine_readiness", return_value={"state":"unverified"}), patch.object(bridge, "executable", return_value="codebuddy"), patch.object(bridge, "stream_generate") as stream, patch.object(bridge,"generate") as generate:
+            for route in ["/api/generate", "/api/generate/stream"]:
+                status,body=self.request(route,dict(engine="codebuddy",prompt="private manuscript"))
+                self.assertEqual(status,409)
+                self.assertEqual(json.loads(body)["code"],"engine_not_ready")
+            stream.assert_not_called();generate.assert_not_called()
+
 
 
 class LibraryTests(unittest.TestCase):
@@ -360,3 +378,24 @@ class LibraryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class AuthenticationSafetyTests(unittest.TestCase):
+    def test_success_exit_login_notice_is_rejected(self):
+        with patch.object(bridge, 'run_cli', return_value='Authentication required. Please use /login command to sign in to your account'):
+            with self.assertRaises(bridge.EngineOutputError): bridge.generate('codebuddy','codebuddy','test')
+
+    def test_structured_error_never_becomes_prose(self):
+        for payload in [dict(type='result',is_error=True,result='Login first'),dict(type='error',error='Quota exceeded'),dict(type='result',subtype='error_during_execution',result='failed')]:
+            with self.assertRaises(bridge.EngineOutputError):bridge._extract_stream_json_text(payload,'')
+
+    def test_split_login_notice_rejected_even_with_zero_exit(self):
+        script='import json; print(json.dumps({"type":"content_block_delta","delta":{"text":"Authentication "}})); print(json.dumps({"type":"content_block_delta","delta":{"text":"required. Please use /login"}}))'
+        with tempfile.TemporaryDirectory() as tmp, patch.object(bridge,'ROOT',Path(tmp)), patch.object(bridge,'child_environment',return_value=os.environ.copy()), patch.object(bridge,'_build_generate_cmd',return_value=(["-c",script],"")):
+            events=[]
+            with self.assertRaises(bridge.EngineOutputError):bridge.stream_generate('codebuddy',sys.executable,'test',emit=lambda e,d:events.append((e,d)),timeout=5)
+            self.assertFalse(any(e=='done' for e,d in events))
+
+    def test_gemini_auth_error_cannot_be_partial_success(self):
+        script='import sys; print("some output"); print("Please set an Auth method in your settings.json",file=sys.stderr);sys.exit(41)'
+        with tempfile.TemporaryDirectory() as tmp, patch.object(bridge,'ROOT',Path(tmp)), patch.object(bridge,'child_environment',return_value=os.environ.copy()), patch.object(bridge,'_build_generate_cmd',return_value=(["-c",script],"")):
+            with self.assertRaises(bridge.EngineOutputError):bridge.stream_generate('gemini',sys.executable,'test',timeout=5)

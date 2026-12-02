@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>小说工作台（49 套主题合集）</title>
-  <meta name="workbench-version" content="1.2.0">
+  <meta name="workbench-version" content="1.2.1">
   <!-- 加载 loki-theme-kit 全部 35 套成套外观主题与结构件规则（关闭独立悬浮球，由本页统一 49 套皮肤面板接管） -->
   <script src="./loki-themes.js" data-theme="loki-ease" data-switcher="off"></script>
   <style>
@@ -2296,7 +2296,85 @@
       refreshModelSelect();
       updateCliButtons();
     }
+    let setupShown = false, setupPoll = null;
+    function validateGeneratedText(text) {
+      if (/authentication required|please (?:use \/login|set an auth method)|not (?:logged|signed) in|login required|unauthenticated|invalid api.?key/i.test(text || ""))
+        throw Error("引擎认证尚未完成。请先登录并验证，原稿未改动。");
+      return text;
+    }
+    async function showEngineOnboarding() {
+      setupShown = true;
+      let dialog = $("engineOnboarding");
+      if (!dialog) {
+        dialog = document.createElement("dialog"); dialog.id = "engineOnboarding";
+        dialog.className = "loki-dialog engine-config-dialog";
+        dialog.style.cssText = "padding:24px;max-height:85vh;overflow:auto;max-width:780px;width:85vw";
+        dialog.innerHTML = `<button class="btn" id="setupClose" style="float:right">稍后准备 ×</button><h2>开始写作前，先准备好引擎</h2>
+          <p>① 安装 CLI → ② 官方登录 → ③ 验证连接。登录通过官方窗口完成，工作台不读取账号凭据。</p>
+          <p>只需完成你要使用的引擎；其他引擎可以稍后处理。验证只发送一句 OK 测试，会使用少量额度，不发送小说。</p>
+          <button class="btn" id="setupInstall">检测客户端并安装缺少的 CLI</button>
+          <p id="setupProgress" role="status"></p><div id="setupEngines"></div>
+          <button class="btn" id="setupDone">返回工作台（未验证的引擎不可生成）</button>`;
+        document.body.append(dialog);
+        $("setupDone").onclick = $("setupClose").onclick = () => dialog.close();
+        dialog.addEventListener("close", () => {clearInterval(setupPoll);setupPoll=null;});
+        $("setupInstall").onclick = async () => {
+          try {
+            const r = await fetch(bridge+"/api/clients/setup", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({enabled:true})});
+            const d = await r.json(); if (!r.ok) throw Error(d.error);
+            $("setupProgress").textContent = "正在检测本机客户端并补齐官方 CLI…";
+          } catch(e) {$("setupProgress").textContent=e.message;}
+        };
+      }
+      if (!dialog.open) dialog.showModal();
+      const refresh = async () => {
+        if (!dialog.open) return;
+        try {
+          const r=await fetch(bridge+"/api/clients/readiness"); const d=await r.json();
+          if (!r.ok || !dialog.open) return;
+          $("setupProgress").textContent = d.installing ? "正在安装缺少的 CLI，完成后请依次登录和验证。" : "已安装不等于已登录；通过真实回复验证后即可使用。";
+          const list=$("setupEngines"); list.replaceChildren();
+          for (const info of d.engines) {
+            const card=document.createElement("div");card.className="engine-config-card";
+            const title=document.createElement("h3");title.textContent=info.label;
+            const status=document.createElement("p");status.textContent=info.message;
+            card.append(title,status);
+            if (info.installed && info.enabled) {
+              for (const [label,route] of [["① 打开官方登录","login"],[info.state==="ready"?"② 重新验证":"② 登录完成，验证连接","verify"]]) {
+                const button=document.createElement("button");button.className="btn";button.textContent=label;
+                button.disabled=info.state==="verifying";
+                button.onclick=async()=>{
+                  button.disabled=true;
+                  try {
+                    const r=await fetch(bridge+"/api/clients/"+route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({engine:info.engine})});
+                    const d=await r.json();if(!r.ok)throw Error(d.error);
+                    status.textContent=d.message || "正在验证…";
+                    if(route==="verify")await refresh();
+                  } catch(e){status.textContent=e.message;} finally{button.disabled=false;}
+                };card.append(button);
+              }
+            }
+            list.append(card);
+          }
+        } catch(e){$("setupProgress").textContent="读取准备状态失败："+e.message;}
+      };
+      await refresh(); clearInterval(setupPoll); setupPoll=setInterval(refresh,3000);
+      dialog.onclose=()=>{clearInterval(setupPoll);setupPoll=null;detectCLI(true);};
+    }
+    async function ensureEngineReady() {
+      const engine=$("cliEngine").value;
+      const r=await fetch(bridge+"/api/clients/readiness");
+      if(!r.ok)throw Error("无法检查引擎状态，请重新检测");
+      const d=await r.json();const item=d.engines.find(e=>e.engine===engine);
+      if(item && item.state!=="ready") {await showEngineOnboarding();return false;}
+      return true;
+    }
     async function detectCLI(force = false) {
+      if (!$("cliPrepare")) {
+        const button=document.createElement("button");button.id="cliPrepare";button.className="btn";
+        button.textContent="登录与验证";button.onclick=showEngineOnboarding;
+        $("cliCheck").after(button);
+      }
       let engines = [];
       $("cliStatus").textContent = "检测中…";
       $("cliCheck").disabled = true;
@@ -2308,6 +2386,9 @@
       } catch {}
       $("cliCheck").disabled = false;
       applyEngineCatalog(engines);
+      if (!setupShown && engines.some(e=>e.kind==="builtin" && e.enabled && e.installed && e.readiness?.state!=="ready")) {
+        setupShown=true; showEngineOnboarding();
+      }
     }
     const DEFAULT_ITERATION_SKILL = "_写作方法论/_写作偏好迭代记录.md";
     const INTENT_LABELS = {
@@ -3301,7 +3382,7 @@
               if (reply.status === 403) fileCode = "";
               throw Error(errMsg);
             }
-            liveBubble = createLiveStreamBubble(promptText.length, model || engine, Boolean(onDelta));
+            liveBubble = createLiveStreamBubble(promptText.length, model || engine, false);
             tickTimer = setInterval(() => {
               const elapsed = Date.now() - startedAt;
               liveBubble?.update(streamedText, elapsed);
@@ -3322,7 +3403,8 @@
               if (ev === "delta" && typeof parsed.text === "string") {
                 streamedText += parsed.text;
                 liveBubble?.update(streamedText, parsed.elapsedMs ?? (Date.now() - startedAt));
-                if (onDelta) { try { onDelta(parsed.text, streamedText); } catch {} }
+                // Untrusted streaming output stays in the conversation and independent draft.
+                validateGeneratedText(streamedText);
               } else if (ev === "status") {
                 liveBubble?.update(streamedText, parsed.elapsedMs ?? (Date.now() - startedAt));
               } else if (ev === "done") {
@@ -3342,26 +3424,16 @@
               if (done) break;
             }
             if (buffer.trim()) processFrame(buffer);
-            if (streamError && !finalResult) {
-              if (streamedText.trim()) {
-                lastGenerateWarning = `生成中断（${streamError}），已保留已输出内容`;
-                stopRequested = false;
-                return { ok: true, engine, text: streamedText.trim(), partial: true, warning: lastGenerateWarning, durationMs: Date.now() - startedAt };
-              }
-              throw Error(streamError);
-            }
-            if (finalResult && finalResult.text) {
+            if (streamError) throw Error(streamError);
+            if (finalResult?.ok && finalResult.text) {
+              validateGeneratedText(finalResult.text);
               if (finalResult.partial) {
                 lastGenerateWarning = finalResult.warning || "生成未完整结束，已保留已生成内容";
                 stopRequested = false;
               }
               return finalResult;
             }
-            if (streamedText.trim()) {
-              lastGenerateWarning = "连接已结束，已保留已输出内容";
-              stopRequested = false;
-              return { ok: true, engine, text: streamedText.trim(), partial: true, warning: lastGenerateWarning, durationMs: Date.now() - startedAt };
-            }
+            if (streamedText.trim()) throw Error("连接中断，未验证的内容仅留在独立草稿，原稿未改动。");
             throw Error("CLI 未返回正文");
           }
         }
@@ -3376,13 +3448,9 @@
           if (reply.status === 403) fileCode = "";
           throw Error(data.error);
         }
+        validateGeneratedText(data.text);
         return data;
       } catch (err) {
-        if (err.name === "AbortError" && streamedText.trim()) {
-          lastGenerateWarning = "已手动停止，已保留已生成的内容";
-          stopRequested = false;
-          return { ok: true, engine, text: streamedText.trim(), partial: true, warning: lastGenerateWarning, durationMs: Date.now() - startedAt };
-        }
         throw err;
       } finally {
         clearInterval(tickTimer);
@@ -3509,6 +3577,7 @@
     }
     async function runPostChapterArchiveSync(chapterPath) {
       if (writing) return;
+      try { if (!await ensureEngineReady()) return; } catch(e) { return toast(e.message); }
       const book = state.currentBook;
       if (!book || book.isLooseBucket) return;
       const chFile = (book.chapters || []).find(f => f.path === chapterPath) || state.currentFile;
@@ -3564,57 +3633,30 @@
       try {
         const assetSections = await readBoundAssetsSections(book);
         function makeLiveEditorWriter(file, composeText) {
-          let lastDiskFlush = 0, flushChain = Promise.resolve(), expectedDisk = state.savedText, lastWritten = state.savedText, touchedDisk = false;
-          state.studioEditing = true;
-          if (state.wsMode === "studio") applyWsMode("studio", { fromHistory: true });
-          const flushToDisk = (fullText, force = false) => {
-            const now = Date.now();
-            if (!force && now - lastDiskFlush < 1800) return;
-            lastDiskFlush = now;
-            flushChain = flushChain.then(async () => {
-              if (state.currentFile?.path !== file.path) return;
-              try {
-                await writeHandleText(file.handle, fullText, expectedDisk);
-                expectedDisk = fullText;
-                lastWritten = fullText;
-                touchedDisk = true;
-                state.savedText = fullText;
-                state.dirty = $("editorArea").value !== state.savedText;
-                syncDirtyUI();
-                $("statusSaved").textContent = "实时已保存 " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-              } catch {}
-            });
-          };
+          let expectedDisk = state.savedText, lastWritten = state.savedText, touchedDisk = false;
+          const initialEditor = $("editorArea").value, initialRoot = state.rootHandle, initialBook = state.currentBook;
           return {
-            onDelta(_chunk, streamed) {
-              if (state.currentFile?.path !== file.path) return;
-              const composed = composeText(streamed);
-              const ta = $("editorArea");
-              ta.value = composed;
-              ta.scrollTop = ta.scrollHeight;
-              state.dirty = composed !== state.savedText;
-              syncDirtyUI();
-              renderCurrentDoc(composed);
-              saveLocalDraft();
-              flushToDisk(composed, false);
-            },
+            onDelta() {},
             async getPendingState() {
-              await flushChain;
               return { touchedDisk, lastWritten };
             },
             async finalize(finalText) {
-              await flushChain;
-              if (state.currentFile?.path === file.path) {
+              validateGeneratedText(finalText);
+              if (state.currentFile?.path !== file.path || state.currentBook !== initialBook || state.rootHandle !== initialRoot || $("editorArea").value !== initialEditor)
+                throw Error("生成期间作品或正文已变化；结果保留在独立草稿，原稿未覆盖。");
+              await writeHandleText(file.handle, finalText, expectedDisk);
+              expectedDisk = finalText; lastWritten = finalText; touchedDisk = true;
+              if (state.currentFile?.path !== file.path || state.rootHandle !== initialRoot || state.currentBook !== initialBook) return;
+              if (state.currentFile?.path === file.path && $("editorArea").value === initialEditor) {
                 $("editorArea").value = finalText;
                 renderCurrentDoc(finalText);
               }
-              await writeHandleText(file.handle, finalText, expectedDisk);
               expectedDisk = finalText;
               lastWritten = finalText;
               touchedDisk = true;
               state.savedText = finalText;
-              state.dirty = false;
-              clearLocalDraft(state.rootHandle, book?.name, file.path);
+              state.dirty = $("editorArea").value !== finalText;
+              if (!state.dirty) clearLocalDraft(state.rootHandle, book?.name, file.path);
               syncDirtyUI();
               $("statusSaved").textContent = "已实时保存 " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
               file.words = countWords(finalText);

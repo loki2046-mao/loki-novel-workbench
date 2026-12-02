@@ -668,8 +668,9 @@ def engine_catalog(force=False):
                     item["modelError"] = f"模型查询失败：{error}"
             item["setup"] = AUTO_SETUP.snapshot()["items"].get(name, {})
             item["loginRequired"] = bool(re.search(r"authentication required|unauthenticated|not logged|login required", item["modelError"], re.I))
+            item["readiness"] = engine_readiness(name, path)
             item["loginCommand"] = cli_setup.login_command(name, path)
-            item["statusLabel"] = ("需要登录" if item["loginRequired"] else "已安装" if installed else "安装中" if item["setup"].get("state") == "installing" else "未安装")
+            item["statusLabel"] = ("已验证" if item["readiness"]["state"] == "ready" else "需要登录" if item["loginRequired"] else "待验证" if installed else "安装中" if item["setup"].get("state") == "installing" else "未安装")
             return item
 
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -892,11 +893,76 @@ def _build_generate_cmd(engine, binary, prompt, model, env, result_file, streami
     return args, ""
 
 
+class EngineOutputError(ValueError):
+    """A CLI diagnostic is never manuscript content, even with exit status zero."""
+
+
+def validate_generated_text(text):
+    clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", str(text or "")).strip()
+    if re.search(r"authentication required|please (?:use /login|set an auth method)|not (?:logged|signed) in|login required|unauthenticated|invalid api.?key", clean, re.I):
+        raise EngineOutputError("引擎尚未登录或认证失效。请在使用前准备中完成官方登录并验证；原稿未改动。")
+    return text
+
+
+READINESS = {}
+READINESS_LOCK = threading.RLock()
+
+
+def engine_readiness(engine, binary):
+    with READINESS_LOCK:
+        item = READINESS.get(engine, {})
+        if not item and binary:
+            saved = AUTO_SETUP.settings().get("verified", {}).get(engine, {})
+            try: fingerprint = [binary, os.stat(binary).st_mtime_ns]
+            except OSError: fingerprint = None
+            if saved.get("fingerprint") == fingerprint and time.time() - saved.get("at", 0) < 7 * 86400:
+                item = dict(binary=binary, state="ready", message="已通过登录验证，可以开始写作")
+        if item.get("binary") != binary:
+            return {"state": "unverified", "message": "CLI 已安装，尚未完成登录验证"}
+        return {k: v for k, v in item.items() if k != "binary"}
+
+
+def invalidate_engine(engine, binary, error):
+    with READINESS_LOCK:
+        READINESS[engine] = dict(binary=binary, state="failed", message=str(error)[:400])
+    with AUTO_SETUP.lock:
+        settings = AUTO_SETUP.settings()
+        settings.get("verified", {}).pop(engine, None)
+        AUTO_SETUP.write_settings(settings)
+    global CATALOG_CACHE
+    with CATALOG_LOCK: CATALOG_CACHE = (0, [])
+
+
+def verify_engine(engine, binary):
+    try:
+        result = stream_generate(engine, binary, "Reply with exactly OK. Do not use tools or access files.", timeout=90, persist_draft=False)
+        validate_generated_text(result["text"])
+        if result.get("partial") or result["text"].strip().strip('`').strip() != "OK":
+            raise ValueError("测试未返回 OK，请检查账号、默认模型或额度后重试")
+        state, message = "ready", "已通过真实回复验证，可以开始写作"
+    except Exception as error:
+        state, message = "failed", str(error)[:400]
+    with READINESS_LOCK:
+        READINESS[engine] = dict(binary=binary, state=state, message=message)
+        with AUTO_SETUP.lock:
+            data = AUTO_SETUP.settings()
+            saved = data.setdefault("verified", {})
+            saved.pop(engine, None)
+            if state == "ready":
+                saved[engine] = dict(fingerprint=[binary, os.stat(binary).st_mtime_ns], at=time.time())
+            AUTO_SETUP.write_settings(data)
+    global CATALOG_CACHE
+    with CATALOG_LOCK:
+        CATALOG_CACHE = (0, [])
+
+
 def _extract_stream_json_text(obj, accumulated):
     """Extract incremental text delta and optional authoritative result from stream-json events."""
     if not isinstance(obj, dict):
         return "", None
     ev_type = obj.get("type")
+    if obj.get("is_error") or ev_type == "error" or (ev_type == "result" and str(obj.get("subtype", "")).startswith("error")):
+        raise EngineOutputError("CLI 返回错误：" + cli_detail(str(obj.get("error") or obj.get("result") or obj.get("errors") or "生成失败"), ""))
     if ev_type == "system" and obj.get("subtype") == "keepalive":
         return "", None
     if ev_type == "stream_event" and isinstance(obj.get("event"), dict):
@@ -1077,15 +1143,15 @@ def generate(engine, binary, prompt, model="", kind="builtin", spec=None):
         if engine == "codex":
             if not result_file.exists():
                 raise ValueError("Codex 成功退出但未生成回复文件")
-            return result_file.read_text(encoding="utf-8").strip()
+            return validate_generated_text(result_file.read_text(encoding="utf-8").strip())
         if engine == "cola":
             reply = json.loads(output)
             if not isinstance(reply, dict) or reply.get("timedOut"):
                 raise ValueError("Cola 未完成生成")
             if model and reply.get("model") != model:
                 raise ValueError("Cola 实际模型与所选模型不一致，请重新检测客户端默认模型")
-            return str(reply.get("response") or "").strip()
-        return output.strip()
+            return validate_generated_text(str(reply.get("response") or "").strip())
+        return validate_generated_text(output.strip())
 
 
 MAX_AI_DRAFTS = 30
@@ -1113,7 +1179,7 @@ def _open_live_draft(engine):
         return None, None
 
 
-def stream_generate(engine, binary, prompt, model="", emit=None, timeout=1800, idle_secs=None, kind="builtin", spec=None):
+def stream_generate(engine, binary, prompt, model="", emit=None, timeout=1800, idle_secs=None, kind="builtin", spec=None, persist_draft=True):
     """Run CLI or API generation with live streaming, live disk persistence, and partial-output preservation."""
     emit = emit or (lambda event, payload: None)
     if kind == "api":
@@ -1123,7 +1189,7 @@ def stream_generate(engine, binary, prompt, model="", emit=None, timeout=1800, i
     is_plain_stream = kind == "custom_cli" or engine == "doubao"
     env = child_environment()
     start = time.monotonic()
-    draft_path, draft_fp = _open_live_draft(engine)
+    draft_path, draft_fp = _open_live_draft(engine) if persist_draft else (None, None)
     with tempfile.TemporaryDirectory(prefix="loki-writing-") as work:
         result_file = Path(work) / "reply.md"
         if kind == "custom_cli":
@@ -1196,6 +1262,7 @@ def stream_generate(engine, binary, prompt, model="", emit=None, timeout=1800, i
                             json_final_result = final_res
                             seen_result = True
                         if delta:
+                            validate_generated_text(accumulated + delta)
                             json_text_parts.append(delta)
                             total_chars += len(delta)
                             last_output_at = time.monotonic()
@@ -1205,6 +1272,7 @@ def stream_generate(engine, binary, prompt, model="", emit=None, timeout=1800, i
                 except json.JSONDecodeError:
                     pass
             if not seen_json:
+                validate_generated_text("".join(json_text_parts) + line)
                 json_text_parts.append(line)
                 total_chars += len(line)
                 last_output_at = time.monotonic()
@@ -1292,6 +1360,11 @@ def stream_generate(engine, binary, prompt, model="", emit=None, timeout=1800, i
             if not timed_out and not idle_finished:
                 proc.wait(timeout=5)
         finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try: proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill(); proc.wait()
             selector.close()
             proc.stdout.close()
             proc.stderr.close()
@@ -1313,6 +1386,8 @@ def stream_generate(engine, binary, prompt, model="", emit=None, timeout=1800, i
             with ACTIVE_LOCK:
                 cancelled = bool(ACTIVE_GEN["cancelled"])
 
+        validate_generated_text(stderr_text)
+        validate_generated_text(json_text if is_stream_json else stdout_text)
         partial_reason = ""
         if cancelled:
             partial_reason = "已手动停止，已保留已生成的内容"
@@ -1368,6 +1443,7 @@ def stream_generate(engine, binary, prompt, model="", emit=None, timeout=1800, i
         else:
             final_text = stdout_text
 
+        validate_generated_text(final_text)
         if not final_text:
             if draft_path:
                 draft_path.unlink(missing_ok=True)
@@ -1458,6 +1534,17 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.allowed():
             return
         url_path = urlsplit(self.path).path
+        if url_path == "/api/clients/readiness":
+            cfg = load_engine_config(); env = child_environment(); items = []
+            setup = AUTO_SETUP.snapshot()
+            for name, meta in BUILTIN_ENGINES.items():
+                entry = cfg["builtin"].get(name, {})
+                binary = executable(name, entry.get("path", ""), env=env)
+                status = engine_readiness(name, binary)
+                if not binary:
+                    status = dict(state="missing", message=setup["items"].get(name, {}).get("message", "尚未安装 CLI，可先检测并安装"))
+                items.append(dict(engine=name, label=meta["label"], installed=bool(binary), enabled=entry.get("enabled", True), **status))
+            return self.reply(200, {"ok": True, "installing": setup["running"], "engines": items})
         if url_path == "/api/clients/setup":
             return self.reply(200, {"ok": True, **AUTO_SETUP.snapshot()})
         if url_path == "/api/health":
@@ -1523,6 +1610,24 @@ class Handler(SimpleHTTPRequestHandler):
         if self.library_api("POST"):
             return
         path = urlsplit(self.path).path
+        if path == "/api/clients/verify":
+            try:
+                data = self._read_json_body(1024)
+                name = data.get("engine")
+                if name not in BUILTIN_ENGINES: raise ValueError("未知客户端")
+                cfg = load_engine_config()["builtin"].get(name, {})
+                if cfg.get("enabled") is False: raise ValueError("该客户端已停用")
+                binary = executable(name, cfg.get("path", ""), env=child_environment())
+                if not binary: raise ValueError("请先安装官方 CLI")
+                with READINESS_LOCK:
+                    if engine_readiness(name, binary)["state"] != "verifying":
+                        READINESS[name] = dict(binary=binary, state="verifying", message="正在发送独立的 OK 测试，不读取小说…")
+                        threading.Thread(target=verify_engine, args=(name, binary), daemon=True).start()
+                global CATALOG_CACHE
+                with CATALOG_LOCK: CATALOG_CACHE = (0, [])
+                return self.reply(200, {"ok": True, **engine_readiness(name, binary)})
+            except (ValueError, OSError) as error:
+                return self.reply(400, {"ok": False, "error": str(error)})
         if path == "/api/clients/login":
             try:
                 data = self._read_json_body(1024)
@@ -1533,7 +1638,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if cfg.get("enabled") is False:
                     raise ValueError("请先启用该客户端")
                 hit = executable(name, cfg.get("path", ""), env=child_environment())
-                return self.reply(200, cli_setup.open_login(name, hit))
+                return self.reply(200, cli_setup.open_login(name, hit, child_environment()))
             except (ValueError, OSError, subprocess.SubprocessError) as error:
                 return self.reply(400, {"ok": False, "error": str(error)})
         if path == "/api/clients/setup":
@@ -1575,6 +1680,8 @@ class Handler(SimpleHTTPRequestHandler):
             binary = executable(engine, spec.get("path", ""), env=env)
             if not binary:
                 return self.reply(503, {"ok": False, "error": "引擎未安装，请在「⚙️ 配置」中查看安装方式或切换其他引擎"})
+            if engine_readiness(engine, binary)["state"] != "ready":
+                return self.reply(409, {"ok": False, "error": "请先完成使用前准备：官方登录 → 验证连接。原稿未改动。", "code": "engine_not_ready"})
         elif kind == "custom_cli":
             try:
                 tokens = shlex.split(spec.get("command", ""))
@@ -1615,13 +1722,16 @@ class Handler(SimpleHTTPRequestHandler):
                 except (BrokenPipeError, ConnectionResetError):
                     cancel_active_generation()
                 except (ValueError, OSError) as error:
+                    if kind == "builtin":
+                        invalidate_engine(engine, binary, error)
                     print(f"[generate-stream:{engine}] {error}", flush=True)
                     try:
-                        emit("error", {"ok": False, "error": str(error)})
+                        emit("error", {"ok": False, "fatal": True, "error": str(error)})
                     except OSError:
                         pass
                 return
             text = generate(engine, binary, prompt, model, kind=kind, spec=spec)
+            validate_generated_text(text)
             if not text:
                 raise ValueError("引擎未返回正文")
             self.reply(200, dict(ok=True, engine=engine, text=text,
@@ -1629,6 +1739,7 @@ class Handler(SimpleHTTPRequestHandler):
         except subprocess.TimeoutExpired:
             self.reply(504, {"ok": False, "error": "生成超时"})
         except (ValueError, OSError) as error:
+            if kind == "builtin": invalidate_engine(engine, binary, error)
             print(f"[generate:{engine}] {error}", flush=True)
             self.reply(502, {"ok": False, "error": str(error)})
         finally:

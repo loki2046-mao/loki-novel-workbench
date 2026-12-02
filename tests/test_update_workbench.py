@@ -81,5 +81,5 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual((shelf / '小说台.html').read_text(), 'custom old page')
 
     def test_release_markers(self):
-        self.assertEqual((ROOT / 'VERSION').read_text().strip(), '1.2.0')
+        self.assertRegex((ROOT / 'VERSION').read_text().strip(), r'^\d+\.\d+\.\d+$')
         subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/sync_version.py'), '--check'], check=True)

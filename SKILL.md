@@ -1,6 +1,6 @@
 ---
 name: loki-novel-workbench
-version: 1.2.0
+version: 1.2.1
 description: Build a pure-local, zero-API-key personal novel writing workbench (loki-novel-workbench) inside a user's local folder using bundled templates, an eye-care single-page HTML editor, an init script, and the user's existing AI subscription. Use when the user sends the repository URL, asks to update 小说工作台 / this Skill / an existing workbench, or asks to build a local novel workbench, set up an Obsidian-compatible fiction writing space, organize novel drafts with character sheets and outlines, or create a zero-API writing tool powered by their existing AI agent subscription.
 ---
 
@@ -82,3 +82,11 @@ This creates:
 ## v1.2.0 automatic CLI setup
 
 Ship `assets/cli_setup.py` with the runtime. macOS automatic provisioning is opt-in per installation via the UI, limited to recognized desktop clients and official CLI packages. Respect disabled engines; reuse existing executables; do not read/copy credentials. The local `_cli-auto-setup.json` must never be published or overwritten on upgrade. Distinguish installed, login required, and successful real generation. API configuration remains available. Release lookup remains manual; GitHub Release subscriptions are handled by GitHub notification preferences.
+
+## 安装与升级后的首次使用准备（必须交付）
+
+安装应用文件后，打开工作台的「开始写作前，先准备好引擎」引导：检测本机客户端并补齐官方 CLI，逐个打开所需引擎的官方登录，然后点击「验证连接」。用户已授权自动安装时直接执行；未授权时由安装引导的按钮开启。不能把发现可执行文件或 `--version` 成功当作已登录。密码、验证码、Passkey 由用户在官方界面完成，禁止复制凭据。
+
+验证只发送独立的 OK 短句，不发送小说；通过才解锁该引擎。其余引擎可以稍后准备，API 与自定义 CLI 配置入口保留。验证状态最多保留七天，CLI 路径或版本变化需重验，真实生成失败也会撤销验证状态。
+
+CLI 登录提示、结构化错误、流式错误和不完整连接不得作为正文或全文替换候选。实时输出暂存独立草稿；收到有效完成结果后才写回编辑器。中断时保留独立草稿，不能以零丢稿为由覆盖原稿。验收应包含未登录 WorkBuddy / Gemini 不改稿与已登录引擎短句成功。

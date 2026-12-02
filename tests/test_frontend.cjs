@@ -329,3 +329,50 @@ test('legacy desktop settings migrate once without overwriting new preferences',
   vm.runInNewContext(code,{localStorage,console});
   assert.equal(JSON.parse(values.get('writer:prefs49')).themeId,'loki-ease');
 });
+
+test('auth notices, fatal SSE errors and truncated streams never become edits',async()=>{
+  const {TextDecoder,TextEncoder}=require('node:util');
+  const encoder=new TextEncoder();
+  for(const frames of [
+    [['delta',{text:'Authentication required. Please use /login command to sign in to your account'}],['done',{ok:true,text:'Authentication required. Please use /login command to sign in to your account'}]],
+    [['delta',{text:'前半句'}],['error',{error:'认证失败',fatal:true}]],
+    [['delta',{text:'未验证的半句'}]],
+    [['done',{ok:true,text:'Authentication required'}]],
+  ]) {
+    let changes=0;
+    const wire=frames.map(([e,d])=>`event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join('');
+    const chunks=[encoder.encode(wire.slice(0,30)),encoder.encode(wire.slice(30))];
+    const context=vm.createContext({TextDecoder,AbortController,DOMException,Date,setInterval,clearInterval,clearTimeout,
+      stopRequested:false,location:{protocol:'http:'},$:()=>({value:'codebuddy'}),currentSelectedModel:()=>'',fileCode:'',bridge:'',
+      activeAbort:null,lastGenerateWarning:'',stopGraceTimer:null,formatElapsed:()=>'',
+      createLiveStreamBubble:()=>({update(){},remove(){}}),
+      fetch:async()=>({ok:true,status:200,headers:{get:()=> 'text/event-stream'},body:{getReader:()=>({read:async()=>chunks.length?{value:chunks.shift(),done:false}:{done:true}})}}),
+      changed:()=>changes++});
+    vm.runInContext(section('    function validateGeneratedText(', '    async function showEngineOnboarding(')+section('    async function callLocalGenerate(', '    const chapterNumber ='),context);
+    await assert.rejects(vm.runInContext('callLocalGenerate("test",{onDelta:changed})',context));
+    assert.equal(changes,0,'untrusted stream must not mutate the manuscript');
+  }
+});
+
+test('validated success still returns final prose without touching manuscript mid-stream',async()=>{
+  const {TextDecoder,TextEncoder}=require('node:util');let read=false,changes=0;
+  const context=vm.createContext({TextDecoder,AbortController,DOMException,Date,setInterval,clearInterval,clearTimeout,
+    stopRequested:false,location:{protocol:'http:'},$:()=>({value:'codebuddy'}),currentSelectedModel:()=>'',fileCode:'',bridge:'',activeAbort:null,lastGenerateWarning:'',stopGraceTimer:null,formatElapsed:()=>'',createLiveStreamBubble:()=>({update(){},remove(){}}),changed:()=>changes++,
+    fetch:async()=>({ok:true,status:200,headers:{get:()=> 'text/event-stream'},body:{getReader:()=>({read:async()=>read?{done:true}:(read=true,{value:new TextEncoder().encode('event: delta\ndata: {"text":"正文"}\n\nevent: done\ndata: {"ok":true,"text":"正文"}\n\n'),done:false})})}})});
+  vm.runInContext(section('    function validateGeneratedText(', '    async function showEngineOnboarding(')+section('    async function callLocalGenerate(', '    const chapterNumber ='),context);
+  assert.equal((await vm.runInContext('callLocalGenerate("test",{onDelta:changed})',context)).text,'正文');assert.equal(changes,0);
+});
+
+test('staged writer preserves edits and finalizes newly selected chapters safely',async()=>{
+  const editor={value:'原稿'};let disk='原稿',writes=0;
+  const file={path:'正文/新章.md',handle:'file'};
+  const book={chapters:[file]};const state={savedText:disk,currentFile:file,currentBook:book,rootHandle:{}};
+  const context=vm.createContext({state,book,requestBook:{},$:id=>id==='editorArea'?editor:{},Date,
+    validateGeneratedText:t=>t,writeHandleText:async(h,t,expected)=>{assert.equal(expected,disk);disk=t;writes++},
+    renderCurrentDoc(){},clearLocalDraft(){},syncDirtyUI(){},countWords:t=>t.length,countCnWords:t=>t.length,renderNav(){},updateRightPanel(){}});
+  vm.runInContext(section('        function makeLiveEditorWriter(', '        const chatDigest ='),context);
+  const writer=vm.runInContext('makeLiveEditorWriter(state.currentFile, t=>t)',context);
+  writer.onDelta('Authentication required','Authentication required');assert.equal(editor.value,'原稿');assert.equal(writes,0);
+  editor.value='作者新输入';await assert.rejects(writer.finalize('模型输出'),/正文已变化/);assert.equal(disk,'原稿');
+  editor.value='原稿';await writer.finalize('有效正文');assert.equal(disk,'有效正文');assert.equal(editor.value,'有效正文');
+});
