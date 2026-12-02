@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+_workbench-engines.json
+_ai-drafts/
+_workbench-history/
+_workbench-backups/
+.workbench.log
+
+workspaces.json
+assets-fallback.json
+*.log
+output/

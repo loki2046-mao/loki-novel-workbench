@@ -15,13 +15,14 @@ Build a complete, pure-local, zero-API-key personal novel writing workbench. Ins
 
 ## Steps
 
-### Step 1: Confirm Target Directory
+### Step 1: Confirm Target Directory & Preferred Agent(s)
 
-Ask the user which local folder should host their novel library (for example, `~/Documents/MyNovels`), unless they already specified a path.
+1. Ask the user which local folder should host their novel library (for example, `~/Documents/MyNovels`), unless they already specified a path.
+2. Ask which AI agent subscription(s) or API(s) they plan to use (e.g., WorkBuddy `codebuddy`, Claude Code `claude`, Gemini CLI `gemini`, 豆包工作 `doubao`, Codex `codex`, Antigravity `agy`, Cola `cola`, an OpenAI-compatible API, or clipboard-only Writing Pack).
 
 ### Step 2: Run the Scaffold Script
 
-Run the bundled zero-dependency Python script to initialize the workspace safely (existing files are never overwritten):
+Run the bundled zero-dependency Python script to initialize (or `--upgrade`) the workspace safely (existing manuscripts are never overwritten):
 
 ```bash
 python3 scripts/init_library.py "<target_dir>"
@@ -33,19 +34,20 @@ This creates:
 - `_模板/` (copied from `templates/`: `00-总纲与世界观.md`, `01-人物状态卡.md`, `02-伏笔与时间线.md`, `03-当前进度.md`, `章节模板.md`)
 - `_写作规则与Skill/` (clean folder for the user's own style guides and writing skills)
 - `示例作品-雨夜来信/` (generic fictional demo novel so the user can test immediately)
-- `小说台.html` (copied from `assets/novel-workbench.html`, 6 built-in eye-care themes, 4 writing modes, one-click Writing Pack copy; if the user wants more visual themes, tell them they can optionally layer Loki's open-source 35-theme skin skill on top)
+- `小说台.html`, `loki-themes.js`, `server.py`, `library.py`, `启动写作台.command`, `VERSION` (local workbench runtime with pluggable Agent CLI / OpenAI-compatible API / Custom CLI support)
 
-### Step 3: Guide the User Through First Launch and Writing Pack Flow
+### Step 3: Guide the User Through First Launch & Engine Setup
 
-1. Tell the user to open `<target_dir>/小说台.html` in Chrome, Edge, or Arc and select `<target_dir>`.
-2. Follow `references/writing-pack-protocol.md` whenever the user asks to generate an outline, continue a chapter, polish prose, or sync post-chapter character/foreshadowing updates.
-3. Follow `references/agent-workflow-guide.md` to match the user's preferred zero-API mode (direct desktop agent on the local folder, clipboard Writing Pack for web subscriptions, or optional local official CLI integration).
+1. Tell the user to double-click `<target_dir>/启动写作台.command` (or run `python3 <target_dir>/server.py --open`) to launch the local workbench in the browser.
+2. Guide them to click **「⚙️ 配置」** in the Writing Assistant panel to enable their installed Agent CLI(s), copy install commands for missing CLIs, or add an OpenAI-compatible API / custom CLI template.
+3. Follow `references/writing-pack-protocol.md` whenever the user asks to generate an outline, continue a chapter, polish prose, or sync post-chapter character/foreshadowing updates.
+4. Follow `references/agent-workflow-guide.md` for all supported Agent subscription & API modes and safety boundaries.
 
 ### Step 4: Verify Before Finishing
 
-- Confirm `<target_dir>/小说台.html` and `<target_dir>/示例作品-雨夜来信/` exist.
-- Confirm `node --check` passes if you customized any inline JavaScript in `小说台.html`.
-- Confirm zero API keys, zero third-party proxy URLs, and zero private personal data appear anywhere in generated files.
+- Confirm `<target_dir>/小说台.html`, `<target_dir>/server.py`, and `<target_dir>/示例作品-雨夜来信/` exist.
+- Confirm `python3 -m py_compile` and `node --check` pass if you customized `server.py` or inline JavaScript in `小说台.html`.
+- Confirm zero API keys and zero private personal data appear anywhere in generated or committed files (`_workbench-engines.json` stays local-only with `0600` permissions).
 
 ## Gotchas
 
