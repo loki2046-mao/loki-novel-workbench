@@ -161,6 +161,8 @@ def install_app(target_dir: Path, update_app: bool = False) -> None:
                (SKILL_ROOT / "assets/workbuddy_bridge.py", "workbuddy_bridge.py"),
                (SKILL_ROOT / "assets/loki-themes.js", "loki-themes.js"),
                (SKILL_ROOT / "assets/启动写作台.command", "启动写作台.command"),
+               (SKILL_ROOT / "LICENSE", "WORKBENCH-LICENSE.txt"),
+               (SKILL_ROOT / "NOTICE", "WORKBENCH-NOTICE.txt"),
                (SKILL_ROOT / "VERSION", "VERSION")]  # Mark complete only after app copies succeed.
     # Validate every application path before writing any file.
     for source, name in sources:

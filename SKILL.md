@@ -1,12 +1,20 @@
 ---
 name: loki-novel-workbench
-version: 1.2.3
+version: 1.3.0
 description: Build a pure-local, zero-API-key personal novel writing workbench (loki-novel-workbench) inside a user's local folder using bundled templates, an eye-care single-page HTML editor, an init script, and the user's existing AI subscription. Use when the user sends the repository URL, asks to update 小说工作台 / this Skill / an existing workbench, or asks to build a local novel workbench, set up an Obsidian-compatible fiction writing space, organize novel drafts with character sheets and outlines, or create a zero-API writing tool powered by their existing AI agent subscription.
 ---
 
 # loki-novel-workbench
 
 Build a complete, pure-local, zero-API-key personal novel writing workbench. Instead of giving the user a wall of instructions, this skill ships a real scaffold script (`scripts/init_library.py`), five novel archive templates (`templates/`), a 49-theme eye-care HTML workbench (`assets/novel-workbench.html`), context-packing protocols (`references/`), and an optional local CLI bridge (`assets/cli/`).
+
+## 安装与升级前的许可说明
+
+从 v1.3.0 起，本项目的原创部分采用 PolyForm Noncommercial License 1.0.0（https://polyformproject.org/licenses/noncommercial/1.0.0）。在首次安装或从旧版升级前，向用户说明非商业用途可使用、修改和分享，商用须另行授权。若用户要求沿用旧版 MIT 条款，请保留原版，不要替换为新版。此前按 MIT 发布的版本和 workbuddy_bridge.py 仍按各自原许可使用。此许可不适用于用户自己的稿件。
+
+再分发时附上许可原文或网址，并保留下列署名。安装或打包时带上 LICENSE 与 NOTICE，书架中使用 WORKBENCH-LICENSE.txt 和 WORKBENCH-NOTICE.txt 两个专用文件名。
+
+Required Notice: Copyright (c) 2026 Loki (loki2046-mao). 小说工作台 (loki-novel-workbench) by Loki. https://github.com/loki2046-mao/loki-novel-workbench
 
 ## When to Use
 

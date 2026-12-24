@@ -41,6 +41,25 @@ class UpdateTests(unittest.TestCase):
             self.assertIn('无需升级', result.stdout)
             self.assertEqual(before, {p.relative_to(shelf): p.stat().st_mtime_ns for p in shelf.rglob('*')})
 
+    def test_license_files_for_fresh_install_and_upgrade(self):
+        for fresh in (True, False):
+            with self.subTest(fresh=fresh), tempfile.TemporaryDirectory() as tmp:
+                shelf = Path(tmp)
+                for name in ('LICENSE', 'NOTICE'):
+                    (shelf / name).write_text('Author content')
+                if fresh:
+                    subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/init_library.py'), str(shelf)],
+                                   capture_output=True, check=True)
+                else:
+                    self.make_shelf(shelf)
+                    result = self.run_update(shelf)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                for name in ('LICENSE', 'NOTICE'):
+                    self.assertEqual((shelf / name).read_text(), 'Author content')
+                    self.assertEqual((shelf / ('WORKBENCH-' + name + '.txt')).read_bytes(), (ROOT / name).read_bytes())
+                self.assertIn('Required Notice: Copyright', (shelf / 'WORKBENCH-NOTICE.txt').read_text())
+                self.assertIn('MIT License', (shelf / 'workbuddy_bridge.py').read_text())
+
     def test_legacy_without_version(self):
         with tempfile.TemporaryDirectory() as tmp:
             shelf = Path(tmp)
@@ -57,7 +76,7 @@ class UpdateTests(unittest.TestCase):
             self.assertFalse(shelf.exists())
 
     def test_failure_does_not_touch_manuscripts_or_version(self):
-        for obstruction in ('server.py', '_workbench-backups'):
+        for obstruction in ('server.py', '_workbench-backups', 'WORKBENCH-LICENSE.txt', 'WORKBENCH-NOTICE.txt'):
             with self.subTest(obstruction=obstruction), tempfile.TemporaryDirectory() as tmp:
                 shelf = Path(tmp)
                 protected = self.make_shelf(shelf)
